@@ -304,6 +304,10 @@ export function blockToLine(block: NotionBlock): string {
     | { rich_text?: NotionRichText[]; language?: string; checked?: boolean }
     | undefined;
   if (!inner) return '';
+  if (type === 'table_row') {
+    const cells = (inner as { cells?: NotionRichText[][] }).cells ?? [];
+    return `| ${cells.map((c) => richTextToString(c).replace(/\|/g, '\\|')).join(' | ')} |`;
+  }
   const text = inner.rich_text ? richTextToString(inner.rich_text) : '';
   switch (type) {
     case 'heading_1':
@@ -335,6 +339,19 @@ export function blockToLine(block: NotionBlock): string {
 
 const MAX_NESTED_BLOCK_DEPTH = 4;
 
+async function renderTableRows(tableId: string): Promise<string[]> {
+  const rows: string[] = [];
+  let startCursor: string | undefined;
+  do {
+    const path = `/blocks/${tableId}/children?page_size=100${startCursor ? `&start_cursor=${startCursor}` : ''}`;
+    const resp = await notionRequest<NotionBlocksResponse>('GET', path);
+    for (const row of resp.results) rows.push(blockToLine(row));
+    startCursor =
+      resp.has_more && resp.next_cursor ? resp.next_cursor : undefined;
+  } while (startCursor);
+  return rows;
+}
+
 /**
  * Renders a block's children (paginated) as markdown lines, recursing into
  * nested children indented two spaces per level up to MAX_NESTED_BLOCK_DEPTH.
@@ -351,6 +368,26 @@ async function renderBlockTree(
     const path = `/blocks/${parentId}/children?page_size=100${startCursor ? `&start_cursor=${startCursor}` : ''}`;
     const resp = await notionRequest<NotionBlocksResponse>('GET', path);
     for (const block of resp.results) {
+      if (
+        block.type === 'table' &&
+        block.has_children === true &&
+        typeof block.id === 'string'
+      ) {
+        const table = block.table as
+          | { has_column_header?: boolean; table_width?: number }
+          | undefined;
+        const rows = await renderTableRows(block.id);
+        rows.forEach((row, i) => {
+          lines.push(depth === 0 ? row : row.replace(/^/gm, indent));
+          if (i === 0 && table?.has_column_header === true) {
+            const sep = `| ${Array(table.table_width ?? 1)
+              .fill('---')
+              .join(' | ')} |`;
+            lines.push(depth === 0 ? sep : indent + sep);
+          }
+        });
+        continue;
+      }
       const line = blockToLine(block);
       lines.push(depth === 0 ? line : line.replace(/^/gm, indent));
       if (
@@ -807,15 +844,7 @@ export class NotionClient {
       ? titleProp.title.map((t) => t.text.content).join('')
       : '';
 
-    const lines: string[] = [];
-    let startCursor: string | undefined;
-    do {
-      const path = `/blocks/${externalId}/children?page_size=100${startCursor ? `&start_cursor=${startCursor}` : ''}`;
-      const resp = await notionRequest<NotionBlocksResponse>('GET', path);
-      for (const block of resp.results) lines.push(blockToLine(block));
-      startCursor =
-        resp.has_more && resp.next_cursor ? resp.next_cursor : undefined;
-    } while (startCursor);
+    const lines = await renderBlockTree(externalId, 0);
 
     return { title, markdown: lines.join('\n') };
   }
