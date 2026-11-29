@@ -122,9 +122,8 @@ describe('POST /api/tasks/:id/abort', () => {
   );
 
   it('prints the guidance from a refusal response in the client output', async () => {
-    const { formatAbortOutput } = await import(
-      '../../scripts/task-abort-client.mjs'
-    );
+    const { formatAbortOutput } =
+      await import('../../scripts/task-abort-client.mjs');
     const body = JSON.stringify({
       error: 'task x is not in Backlog (current status: Ready)',
       guidance: ABORT_REFUSAL_GUIDANCE,

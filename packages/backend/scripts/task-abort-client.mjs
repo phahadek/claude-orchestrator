@@ -102,7 +102,7 @@ export function formatAbortOutput({ statusCode, body }) {
   return body;
 }
 
-const USAGE ='usage: node task-abort-client.mjs <projectId> <taskId> [note]';
+const USAGE = 'usage: node task-abort-client.mjs <projectId> <taskId> [note]';
 
 async function main() {
   function fail(message) {
