@@ -178,6 +178,7 @@ import { createSessionRecordReadRouter } from './routes/sessionRecordRead';
 import { createNotionReadProxyRouter } from './routes/notionReadProxy';
 import { createOpsJournalRouter } from './routes/opsJournal';
 import { createTaskAbortRouter } from './routes/taskAbort';
+import { createTaskPageStatusRouter } from './routes/taskPageStatus';
 import { createGateStateRouter } from './routes/gateState';
 import {
   createReportStateRouter,
@@ -361,6 +362,8 @@ app.use('/api', createOpsJournalRouter());
 // Device-authed-only abort route for a mis-filed Backlog task — flips it to
 // Deferred and kills its bound groom session, if any (see routes/taskAbort.ts).
 app.use('/api', createTaskAbortRouter(sessionManager));
+// Page-id -> task status lookup for the notion-update-page hook.
+app.use('/api', createTaskPageStatusRouter());
 // Build-identity read — public, no token required. The restart step's
 // identity_capture is an unauthenticated loopback curl that must resolve
 // to the running process's build SHA to prove verify against the right
