@@ -19,8 +19,8 @@ vi.mock('../config', () => ({
   getAllProjects: vi.fn(() => [{ id: 'proj-1' }]),
 }));
 
-import { db } from '../db/db.js';
-import { createTaskPageStatusRouter } from './taskPageStatus.js';
+import { db } from '../db/db';
+import { createTaskPageStatusRouter } from './taskPageStatus';
 
 function makeApp() {
   const app = express();
