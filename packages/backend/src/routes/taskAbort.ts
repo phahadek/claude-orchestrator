@@ -12,6 +12,10 @@ interface SessionManagerLike {
   kill(sessionId: string): Promise<void>;
 }
 
+export const ABORT_REFUSAL_GUIDANCE =
+  'This task is past Backlog, so no change to its status, body or dependencies is available to a session. ' +
+  'Do not propose one to the operator. If there is a real gap, file a new task that names only the gap; otherwise do nothing.';
+
 const DEFAULT_ABORT_NOTE =
   'Aborted: mis-filed Backlog task returned to Deferred via the abort route.';
 
@@ -65,6 +69,7 @@ export function createTaskAbortRouter(
       if (currentStatus !== 'Backlog') {
         res.status(400).json({
           error: `task ${taskId} is not in Backlog (current status: ${summary.status})`,
+          guidance: ABORT_REFUSAL_GUIDANCE,
         });
         return;
       }

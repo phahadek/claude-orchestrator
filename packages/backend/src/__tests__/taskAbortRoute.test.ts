@@ -26,7 +26,10 @@ vi.mock('../tasks/TaskBackend', () => ({
 import { db } from '../db/db.js';
 import { insertSession } from '../db/queries.js';
 import { isPlanningKillSuppressed } from '../db/queries.js';
-import { createTaskAbortRouter } from '../routes/taskAbort.js';
+import {
+  createTaskAbortRouter,
+  ABORT_REFUSAL_GUIDANCE,
+} from '../routes/taskAbort.js';
 
 const PROJECT = 'proj-1';
 const TASK_ID = 'task-abort-1';
@@ -96,18 +99,41 @@ describe('POST /api/tasks/:id/abort', () => {
     expect(res.status).toBe(401);
   });
 
-  it('rejects a task whose current status is not Backlog', async () => {
-    mockFetchTaskSummary.mockResolvedValue({
-      title: 'T',
-      type: '💻 Code',
-      status: '🗂️ Ready',
+  it.each(['🗂️ Ready', '🔄 In Progress', '✅ Done'])(
+    'rejects a %s task with the unchanged error and terminal guidance',
+    async (status) => {
+      mockFetchTaskSummary.mockResolvedValue({
+        title: 'T',
+        type: '💻 Code',
+        status,
+      });
+      const { app } = makeApp();
+      const res = await request(app)
+        .post(`/api/tasks/${TASK_ID}/abort`)
+        .send({ projectId: PROJECT });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe(
+        `task ${TASK_ID} is not in Backlog (current status: ${status})`,
+      );
+      expect(res.body.guidance).toBe(ABORT_REFUSAL_GUIDANCE);
+      expect(mockUpdateStatus).not.toHaveBeenCalled();
+      expect(mockAppendImplementationNote).not.toHaveBeenCalled();
+    },
+  );
+
+  it('prints the guidance from a refusal response in the client output', async () => {
+    const { formatAbortOutput } =
+      await import('../../scripts/task-abort-client.mjs');
+    const body = JSON.stringify({
+      error: 'task x is not in Backlog (current status: Ready)',
+      guidance: ABORT_REFUSAL_GUIDANCE,
     });
-    const { app } = makeApp();
-    const res = await request(app)
-      .post(`/api/tasks/${TASK_ID}/abort`)
-      .send({ projectId: PROJECT });
-    expect(res.status).toBe(400);
-    expect(mockUpdateStatus).not.toHaveBeenCalled();
+    expect(formatAbortOutput({ statusCode: 400, body })).toContain(
+      ABORT_REFUSAL_GUIDANCE,
+    );
+    expect(formatAbortOutput({ statusCode: 200, body: '{"ok":true}' })).toBe(
+      '{"ok":true}',
+    );
   });
 
   it('sets status to Deferred, appends a note, and kills the bound groom session', async () => {

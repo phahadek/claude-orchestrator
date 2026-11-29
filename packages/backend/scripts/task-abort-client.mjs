@@ -85,6 +85,23 @@ export function requestTaskAbort({ host, port, token, taskId, payload }) {
   });
 }
 
+/**
+ * Returns the response body, followed by the refusal guidance (taken from the
+ * response, not duplicated here) when a 4xx response carries one.
+ */
+export function formatAbortOutput({ statusCode, body }) {
+  if (statusCode < 400) return body;
+  try {
+    const guidance = JSON.parse(body)?.guidance;
+    if (typeof guidance === 'string' && guidance) {
+      return `${body}\n${guidance}`;
+    }
+  } catch {
+    // non-JSON body: print as-is
+  }
+  return body;
+}
+
 const USAGE = 'usage: node task-abort-client.mjs <projectId> <taskId> [note]';
 
 async function main() {
@@ -119,7 +136,7 @@ async function main() {
       taskId,
       payload,
     });
-    process.stdout.write(result.body + '\n');
+    process.stdout.write(formatAbortOutput(result) + '\n');
     if (result.statusCode >= 400) process.exitCode = 1;
   } catch (err) {
     fail(`request failed: ${err.message}`);
