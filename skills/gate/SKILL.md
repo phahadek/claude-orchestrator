@@ -378,6 +378,13 @@ the Core doctrine. Do not read, tally, or mention the dropped entries. If
 nothing is left after filtering, the session has nothing left to do and reports
 exactly as it would for an empty worklist (treat it as `green`).
 
+**Exception — operator-requested Human-Observation.** Keep dropping them by
+default, unless the operator, in this session, asks to work them. Then treat
+them as runnable here: observe them through the deployed UI (e.g. Playwright) or
+an operator-supplied observation (paste or screenshot), and record pass, fail,
+not-yet-triggerable or needs-setup with the observation in the evidence. A pass
+is accepted because the server blocks only `operator === 'gate-verifier'`.
+
 - `green` — every item in the milestone is `pass` or `deferred`. Report this
   to the human and stop; there is nothing left to run.
 - `blocked` — `blocking` lists every item not yet resolved, with its
@@ -690,7 +697,13 @@ triage actions, not routine disposition:
 node ~/.claude/scripts/gate-state-client.mjs reopen <gateItemId> [reason] [operator]
 node ~/.claude/scripts/gate-state-client.mjs reclassify <gateItemId> <classification> [operator]
 node ~/.claude/scripts/gate-state-client.mjs discard <gateItemId> <reason> [operator]
+node ~/.claude/scripts/gate-state-client.mjs list --project <P> --milestone <M> [--state <s>] [--classification <c>] [--limit <n>] [--page <p>]
 ```
+
+- **`list`** — list a milestone's items including resolved ones (`{items, total}`).
+  Use it to recover the full id of a resolved item before correcting or
+  re-recording it (`item` needs the full id; `readiness`/`next` show only
+  unresolved items).
 
 - **`discard`** — void a mis-accreted / orphaned item (terminal, non-blocking, one audit
   row with `reason` as evidence). Use **only on the operator's explicit ruling**, passing
