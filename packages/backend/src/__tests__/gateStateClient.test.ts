@@ -5,6 +5,7 @@ import {
   fetchGateReadiness,
   fetchNextRunnableGateItems,
   fetchGateItem,
+  listGateItems,
   appendGateItemEvent,
   approveGateItem,
   reopenGateItem,
@@ -106,6 +107,31 @@ describe('gate-state-client.mjs', () => {
     expect(receivedPath).toBe(
       '/api/gate/next?project=polimarket-analyser&milestone=M12',
     );
+  });
+
+  it('lists a milestone items with state and limit and the device token', async () => {
+    let receivedPath = '';
+    let auth = '';
+    const port = await startFixtureServer((req, res) => {
+      receivedPath = req.url ?? '';
+      auth = req.headers.authorization ?? '';
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end('{"items":[],"total":0}');
+    });
+
+    await listGateItems({
+      port,
+      token: 'tok',
+      project: 'p',
+      milestone: 'M',
+      state: 'pass',
+      limit: 5,
+    });
+
+    expect(receivedPath).toBe(
+      '/api/gate/items?project=p&milestone=M&state=pass&limit=5',
+    );
+    expect(auth).toBe('Bearer tok');
   });
 
   it('fetches a single gate item by id', async () => {
