@@ -161,6 +161,11 @@ a recommendation, and let the human answer however they like. This applies to **
 session type, including the structured skills (`/groom`, `/design`, etc.) whose own
 instructions may still mention presenting choices — present them as text.
 
+Two more PreToolUse hooks withhold capabilities the same way: **`skill-invocation-gate.mjs`**
+denies any `Skill` call unless the operator's latest message invoked that slash command, and
+**`deploy-launch-gate.mjs`** denies any Bash command hitting `/api/deploy/launch` unless the
+operator invoked `/deploy`. Do the work directly, or tell the operator which skill or deploy fits.
+
 ---
 
 ## Don't propose wrapping, pausing, or "a good stopping point"
