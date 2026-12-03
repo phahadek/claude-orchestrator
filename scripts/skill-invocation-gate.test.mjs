@@ -6,7 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const HOOK = fileURLToPath(new URL('./skill-invocation-gate.mjs', import.meta.url));
+const HOOK = fileURLToPath(
+  new URL('./skill-invocation-gate.mjs', import.meta.url),
+);
 
 let dir;
 before(() => {
@@ -14,18 +16,34 @@ before(() => {
 });
 after(() => rmSync(dir, { recursive: true, force: true }));
 
-const user = (content) => ({ type: 'user', message: { role: 'user', content } });
+const user = (content) => ({
+  type: 'user',
+  message: { role: 'user', content },
+});
 const command = (name) =>
-  user(`<command-message>${name}</command-message>\n<command-name>/${name}</command-name>`);
-const toolResult = user([{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }]);
+  user(
+    `<command-message>${name}</command-message>\n<command-name>/${name}</command-name>`,
+  );
+const toolResult = user([
+  { type: 'tool_result', tool_use_id: 't1', content: 'ok' },
+]);
 const notification = user('<task-notification>done</task-notification>');
-const reminder = user([{ type: 'text', text: '<system-reminder>x</system-reminder>' }]);
-const assistant = { type: 'assistant', message: { role: 'assistant', content: 'hi' } };
+const reminder = user([
+  { type: 'text', text: '<system-reminder>x</system-reminder>' },
+]);
+const assistant = {
+  type: 'assistant',
+  message: { role: 'assistant', content: 'hi' },
+};
 
 let n = 0;
 function run(entries, skill) {
   const path = join(dir, `t${n++}.jsonl`);
-  if (entries) writeFileSync(path, entries.map((e) => JSON.stringify(e)).join('\n') + '\n');
+  if (entries)
+    writeFileSync(
+      path,
+      entries.map((e) => JSON.stringify(e)).join('\n') + '\n',
+    );
   return runWithPath(entries ? path : join(dir, 'missing.jsonl'), skill);
 }
 function runWithPath(path, skill) {
@@ -45,7 +63,10 @@ describe('skill-invocation-gate', () => {
     assert.equal(run(t, 'ops').status, 0);
     const denied = run(t, 'deploy');
     assert.equal(denied.status, 2);
-    assert.match(denied.stderr, /Skills run only when the operator invokes them/);
+    assert.match(
+      denied.stderr,
+      /Skills run only when the operator invokes them/,
+    );
   });
 
   it('denies any skill when the last user message is plain text', () => {

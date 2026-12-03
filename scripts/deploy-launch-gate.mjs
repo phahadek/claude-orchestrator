@@ -41,7 +41,8 @@ function latestOperatorCommand(transcriptPath) {
     const message = entry?.message;
     if (!message || message.role !== 'user' || entry.isMeta === true) continue;
     const text = textOf(message);
-    if (text === null || text.trim() === '' || NON_OPERATOR.test(text)) continue;
+    if (text === null || text.trim() === '' || NON_OPERATOR.test(text))
+      continue;
     const m = text.match(/<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/);
     return m ? m[1] : null;
   }
