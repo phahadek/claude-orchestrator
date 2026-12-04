@@ -42,6 +42,8 @@
  * Usage:
  *   node ops-client.mjs context --milestone <id> [--project <id>]
  *   node ops-client.mjs journal --milestone <id> [--project <id>]
+ *   node ops-client.mjs usage
+ *     (GET /api/plan-usage — {available, fiveHour?, weekly?, stale?, fetchedAt?})
  *   node ops-client.mjs set-state --task <id> --state <state> \
  *     [--resolution '<json>'] [--disposition pass|blocked-pending-fix|pass-with-caveat] \
  *     [--no-change-reason '<text>'] \
@@ -91,9 +93,12 @@ function fail(msg) {
 }
 
 const command = args.shift();
-if (!command || !['context', 'journal', 'set-state'].includes(command)) {
+if (
+  !command ||
+  !['context', 'journal', 'set-state', 'usage'].includes(command)
+) {
   console.error(
-    'Usage: node ops-client.mjs <context|journal|set-state> [options]\n' +
+    'Usage: node ops-client.mjs <context|journal|set-state|usage> [options]\n' +
       'Run with no args to see full help at the top of the script.',
   );
   process.exit(1);
@@ -159,6 +164,11 @@ switch (command) {
     const qs = new URLSearchParams({ milestone });
     if (project) qs.set('project', project);
     const result = await callApi(`/api/ops-journal?${qs.toString()}`);
+    console.log(JSON.stringify(result, null, 2));
+    break;
+  }
+  case 'usage': {
+    const result = await callApi('/api/plan-usage');
     console.log(JSON.stringify(result, null, 2));
     break;
   }
