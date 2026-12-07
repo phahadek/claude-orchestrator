@@ -569,127 +569,6 @@ describe('taskId argument guard', () => {
   });
 });
 
-describe('taskId argument guard — staged-intent: subject', () => {
-  const GROUP = 'grp-guard-symbolic';
-  type ToolResult = {
-    isError?: boolean;
-    content: { type: string; text: string }[];
-  };
-
-  async function connect(sessionId: string) {
-    insertSession({
-      session_id: sessionId,
-      task_id: null,
-      task_url: null,
-      project_context_url: null,
-      project_id: 'proj-1',
-      status: 'running',
-      started_at: Date.now(),
-      session_type: 'design',
-    });
-    const server = buildMcpServer(sessionId, new SessionManager());
-    const [serverTransport, clientTransport] =
-      InMemoryTransport.createLinkedPair();
-    const client = new Client({ name: 'test-client', version: '1.0.0' });
-    await Promise.all([
-      server.connect(serverTransport),
-      client.connect(clientTransport),
-    ]);
-    return {
-      client,
-      close: async () => {
-        await client.close();
-        await server.close();
-      },
-    };
-  }
-
-  async function stageCreate(client: Client): Promise<string> {
-    const result = (await client.callTool({
-      name: 'task.create',
-      arguments: {
-        payload: { title: 'T', priority: '🔴 High' },
-        groupId: GROUP,
-      },
-    })) as ToolResult;
-    return (JSON.parse(result.content[0].text) as { id: string }).id;
-  }
-
-  it('lets task.setDependsOn through with a staged-intent: subject and stages the intent', async () => {
-    const { client, close } = await connect('mcp-guard-symbolic-1');
-    const a = await stageCreate(client);
-    const b = await stageCreate(client);
-    const result = (await client.callTool({
-      name: 'task.setDependsOn',
-      arguments: {
-        payload: {
-          taskId: `staged-intent:${a}`,
-          dependsOn: [`staged-intent:${b}`],
-        },
-        groupId: GROUP,
-      },
-    })) as ToolResult;
-    expect(result.isError).not.toBe(true);
-    await close();
-  });
-
-  it('leaves an unresolvable staged-intent: subject to the route, not the guard', async () => {
-    const { client, close } = await connect('mcp-guard-symbolic-2');
-    const result = (await client.callTool({
-      name: 'task.setDependsOn',
-      arguments: {
-        payload: {
-          taskId: 'staged-intent:00000000-0000-4000-8000-000000000000',
-          dependsOn: [],
-        },
-        groupId: GROUP,
-      },
-    })) as ToolResult;
-    expect(result.isError).toBe(true);
-    expect(result.content[0].text).not.toContain('well-formed');
-    expect(result.content[0].text).toContain('does not resolve');
-    await close();
-  });
-
-  it('still rejects a staged-intent: taskId on other tools', async () => {
-    const { client, close } = await connect('mcp-guard-symbolic-3');
-    const setStatus = (await client.callTool({
-      name: 'task.setStatus',
-      arguments: {
-        payload: {
-          taskId: 'staged-intent:00000000-0000-4000-8000-000000000000',
-          status: 'Ready',
-        },
-      },
-    })) as ToolResult;
-    expect(setStatus.isError).toBe(true);
-    expect(setStatus.content[0].text).toContain('not a well-formed task id');
-    const getById = (await client.callTool({
-      name: 'task.getById',
-      arguments: {
-        taskId: 'staged-intent:00000000-0000-4000-8000-000000000000',
-      },
-    })) as ToolResult;
-    expect(getById.isError).toBe(true);
-    expect(getById.content[0].text).toContain('not a well-formed task id');
-    await close();
-  });
-
-  it('still rejects a malformed Notion id on task.setDependsOn', async () => {
-    const { client, close } = await connect('mcp-guard-symbolic-4');
-    const result = (await client.callTool({
-      name: 'task.setDependsOn',
-      arguments: {
-        payload: { taskId: '3b022f9152f3810e846bded6111a6bb', dependsOn: [] },
-        groupId: GROUP,
-      },
-    })) as ToolResult;
-    expect(result.isError).toBe(true);
-    expect(result.content[0].text).toContain('not a well-formed task id');
-    await close();
-  });
-});
-
 describe('buildMcpServer — ctx.milestone attribution', () => {
   it("a gate-verify session's session.requestCapability persists the gate item's milestone", async () => {
     insertGateItem({
@@ -1139,5 +1018,126 @@ describe('buildOrchestratorMcpServerEntry', () => {
       url: 'http://127.0.0.1:3000/api/mcp',
       headers: { Authorization: 'Bearer my-token' },
     });
+  });
+});
+
+describe('taskId argument guard — staged-intent: subject', () => {
+  const GROUP = 'grp-guard-symbolic';
+  type ToolResult = {
+    isError?: boolean;
+    content: { type: string; text: string }[];
+  };
+
+  async function connect(sessionId: string) {
+    insertSession({
+      session_id: sessionId,
+      task_id: null,
+      task_url: null,
+      project_context_url: null,
+      project_id: 'proj-1',
+      status: 'running',
+      started_at: Date.now(),
+      session_type: 'design',
+    });
+    const server = buildMcpServer(sessionId, new SessionManager());
+    const [serverTransport, clientTransport] =
+      InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'test-client', version: '1.0.0' });
+    await Promise.all([
+      server.connect(serverTransport),
+      client.connect(clientTransport),
+    ]);
+    return {
+      client,
+      close: async () => {
+        await client.close();
+        await server.close();
+      },
+    };
+  }
+
+  async function stageCreate(client: Client): Promise<string> {
+    const result = (await client.callTool({
+      name: 'task.create',
+      arguments: {
+        payload: { title: 'T', priority: '🔴 High' },
+        groupId: GROUP,
+      },
+    })) as ToolResult;
+    return (JSON.parse(result.content[0].text) as { id: string }).id;
+  }
+
+  it('lets task.setDependsOn through with a staged-intent: subject and stages the intent', async () => {
+    const { client, close } = await connect('mcp-guard-symbolic-1');
+    const a = await stageCreate(client);
+    const b = await stageCreate(client);
+    const result = (await client.callTool({
+      name: 'task.setDependsOn',
+      arguments: {
+        payload: {
+          taskId: `staged-intent:${a}`,
+          dependsOn: [`staged-intent:${b}`],
+        },
+        groupId: GROUP,
+      },
+    })) as ToolResult;
+    expect(result.isError).not.toBe(true);
+    await close();
+  });
+
+  it('leaves an unresolvable staged-intent: subject to the route, not the guard', async () => {
+    const { client, close } = await connect('mcp-guard-symbolic-2');
+    const result = (await client.callTool({
+      name: 'task.setDependsOn',
+      arguments: {
+        payload: {
+          taskId: 'staged-intent:00000000-0000-4000-8000-000000000000',
+          dependsOn: [],
+        },
+        groupId: GROUP,
+      },
+    })) as ToolResult;
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).not.toContain('well-formed');
+    expect(result.content[0].text).toContain('does not resolve');
+    await close();
+  });
+
+  it('still rejects a staged-intent: taskId on other tools', async () => {
+    const { client, close } = await connect('mcp-guard-symbolic-3');
+    const setStatus = (await client.callTool({
+      name: 'task.setStatus',
+      arguments: {
+        payload: {
+          taskId: 'staged-intent:00000000-0000-4000-8000-000000000000',
+          status: 'Ready',
+        },
+      },
+    })) as ToolResult;
+    expect(setStatus.isError).toBe(true);
+    expect(setStatus.content[0].text).toContain('not a well-formed task id');
+    const getById = (await client.callTool({
+      name: 'task.getById',
+      arguments: {
+        taskId: 'staged-intent:00000000-0000-4000-8000-000000000000',
+      },
+    })) as ToolResult;
+    expect(getById.isError).toBe(true);
+    expect(getById.content[0].text).toContain('not a well-formed task id');
+    await close();
+  });
+
+  it('still rejects a malformed Notion id on task.setDependsOn', async () => {
+    const { client, close } = await connect('mcp-guard-symbolic-4');
+    const result = (await client.callTool({
+      name: 'task.setDependsOn',
+      arguments: {
+        payload: { taskId: '3b022f9152f3810e846bded6111a6bb', dependsOn: [] },
+        groupId: GROUP,
+      },
+    })) as ToolResult;
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain('not a well-formed task id');
+    await close();
   });
 });
