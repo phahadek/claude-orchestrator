@@ -616,6 +616,7 @@ describe('buildMcpServer — ctx.milestone attribution', () => {
       },
     });
     const content = (result.content as { type: string; text: string }[])[0];
+    expect(content.text.slice(0, 1500)).toContain('"id"');
     const staged = JSON.parse(content.text) as { id: string };
     const row = getStagedIntent(staged.id);
     expect(row?.milestone).toBe('M13');
@@ -664,6 +665,7 @@ describe('buildMcpServer — ctx.milestone attribution', () => {
       },
     });
     const content = (result.content as { type: string; text: string }[])[0];
+    expect(content.text.slice(0, 1500)).toContain('"id"');
     const staged = JSON.parse(content.text) as { id: string };
     const row = getStagedIntent(staged.id);
     expect(row?.milestone).toBe('M13');
