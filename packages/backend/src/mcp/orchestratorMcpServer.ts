@@ -55,6 +55,9 @@ function isWellFormedTaskId(taskId: unknown): taskId is string {
     : true;
 }
 
+/** Group-local placeholder subject; only task.setDependsOn accepts it, and the route validates it. */
+const STAGED_INTENT_SUBJECT_PREFIX = 'staged-intent:';
+
 /** Pulls the `taskId` a tool call carries, whether top-level or nested under `payload`. */
 function extractTaskId(args: unknown): unknown {
   if (!args || typeof args !== 'object') return undefined;
@@ -92,7 +95,15 @@ function guardTaskIdArguments(
     }
     const wrapped = async (...handlerArgs: unknown[]) => {
       const taskId = extractTaskId(handlerArgs[0]);
-      if (taskId !== undefined && !isWellFormedTaskId(taskId)) {
+      const isSymbolicSubject =
+        name === 'task.setDependsOn' &&
+        typeof taskId === 'string' &&
+        taskId.startsWith(STAGED_INTENT_SUBJECT_PREFIX);
+      if (
+        taskId !== undefined &&
+        !isSymbolicSubject &&
+        !isWellFormedTaskId(taskId)
+      ) {
         return {
           isError: true,
           content: [

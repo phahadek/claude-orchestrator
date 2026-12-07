@@ -23,6 +23,14 @@ vi.mock('../projects/ProjectService', () => ({
   },
 }));
 
+// session.requestCapability resolves the project through config's lazy
+// require('./projects/ProjectService'), which cannot resolve under the test
+// runner; no test here needs the project's directory.
+vi.mock('../config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../config')>()),
+  getProjectById: vi.fn(() => undefined),
+}));
+
 // Every taskId referenced in the taskId-guard tests below is a fixture, not
 // a real board task — stub the backend so a taskId that survives the guard
 // resolves at stage time (see validateAndNormalizeTaskReferences) rather
@@ -44,6 +52,7 @@ import {
   buildOrchestratorMcpServerEntry,
   buildMcpServer,
 } from './orchestratorMcpServer';
+import { createStagedIntentsRouter } from '../routes/stagedIntents';
 import {
   mintStageCredential,
   revokeStageCredential,
@@ -1018,5 +1027,191 @@ describe('buildOrchestratorMcpServerEntry', () => {
       url: 'http://127.0.0.1:3000/api/mcp',
       headers: { Authorization: 'Bearer my-token' },
     });
+  });
+});
+
+describe('taskId argument guard — staged-intent: subject', () => {
+  const GROUP = 'grp-guard-symbolic';
+  type ToolResult = {
+    isError?: boolean;
+    content: { type: string; text: string }[];
+  };
+
+  async function connect(sessionId: string) {
+    insertSession({
+      session_id: sessionId,
+      task_id: null,
+      task_url: null,
+      project_context_url: null,
+      project_id: 'proj-1',
+      status: 'running',
+      started_at: Date.now(),
+      session_type: 'design',
+    });
+    const server = buildMcpServer(sessionId, new SessionManager());
+    const [serverTransport, clientTransport] =
+      InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'test-client', version: '1.0.0' });
+    await Promise.all([
+      server.connect(serverTransport),
+      client.connect(clientTransport),
+    ]);
+    return {
+      client,
+      close: async () => {
+        await client.close();
+        await server.close();
+      },
+    };
+  }
+
+  async function stageCreate(client: Client): Promise<string> {
+    const result = (await client.callTool({
+      name: 'task.create',
+      arguments: {
+        payload: { title: 'T', priority: '🔴 High' },
+        groupId: GROUP,
+      },
+    })) as ToolResult;
+    return (JSON.parse(result.content[0].text) as { id: string }).id;
+  }
+
+  it('lets task.setDependsOn through with a staged-intent: subject and stages the intent', async () => {
+    const { client, close } = await connect('mcp-guard-symbolic-1');
+    const a = await stageCreate(client);
+    const b = await stageCreate(client);
+    const result = (await client.callTool({
+      name: 'task.setDependsOn',
+      arguments: {
+        payload: {
+          taskId: `staged-intent:${a}`,
+          dependsOn: [`staged-intent:${b}`],
+        },
+        groupId: GROUP,
+      },
+    })) as ToolResult;
+    expect(result.isError).not.toBe(true);
+    await close();
+  });
+
+  it("commits a group staged through the MCP tools with A's Depends On naming B's real id", async () => {
+    const setDependsOn = vi.fn().mockResolvedValue(undefined);
+    const createTask = vi
+      .fn()
+      .mockImplementation(async (fields: { title: string }) =>
+        fields.title === 'Task A' ? 'notion:real-a' : 'notion:real-b',
+      );
+    const originalImpl = vi.mocked(getTaskBackend).getMockImplementation();
+    vi.mocked(getTaskBackend).mockImplementation(
+      () =>
+        ({
+          type: 'notion',
+          fetchTaskPage: vi.fn().mockResolvedValue('## Summary\nok'),
+          setDependsOn,
+          createTask,
+        }) as never,
+    );
+    try {
+      const commitGroup = 'grp-guard-symbolic-commit';
+      const { client, close } = await connect('mcp-guard-symbolic-commit');
+      const stage = async (name: string, payload: Record<string, unknown>) => {
+        const result = (await client.callTool({
+          name,
+          arguments: { payload, groupId: commitGroup },
+        })) as ToolResult;
+        expect(result.isError).not.toBe(true);
+        return (JSON.parse(result.content[0].text) as { id: string }).id;
+      };
+      const a = await stage('task.create', {
+        title: 'Task A',
+        priority: '🔴 High',
+      });
+      const b = await stage('task.create', {
+        title: 'Task B',
+        priority: '🔴 High',
+      });
+      const link = await stage('task.setDependsOn', {
+        taskId: `staged-intent:${a}`,
+        dependsOn: [`staged-intent:${b}`],
+      });
+      await close();
+
+      const app = express();
+      app.use(express.json());
+      app.use('/api', createStagedIntentsRouter());
+      const agent = supertest(app);
+      for (const id of [a, b, link]) {
+        await agent.post(`/api/staged-intents/${id}/approve`).send({});
+      }
+      const commit = await agent
+        .post(`/api/staged-intents/group/${commitGroup}/commit`)
+        .send({});
+
+      expect(commit.status).toBe(200);
+      expect(setDependsOn).toHaveBeenCalledTimes(1);
+      expect(setDependsOn).toHaveBeenCalledWith(
+        'notion:real-a',
+        ['notion:real-b'],
+        expect.objectContaining({ source: 'human' }),
+      );
+    } finally {
+      vi.mocked(getTaskBackend).mockImplementation(originalImpl as never);
+    }
+  });
+
+  it('leaves an unresolvable staged-intent: subject to the route, not the guard', async () => {
+    const { client, close } = await connect('mcp-guard-symbolic-2');
+    const result = (await client.callTool({
+      name: 'task.setDependsOn',
+      arguments: {
+        payload: {
+          taskId: 'staged-intent:00000000-0000-4000-8000-000000000000',
+          dependsOn: [],
+        },
+        groupId: GROUP,
+      },
+    })) as ToolResult;
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).not.toContain('well-formed');
+    expect(result.content[0].text).toContain('does not resolve');
+    await close();
+  });
+
+  it('still rejects a staged-intent: taskId on other tools', async () => {
+    const { client, close } = await connect('mcp-guard-symbolic-3');
+    const setStatus = (await client.callTool({
+      name: 'task.setStatus',
+      arguments: {
+        payload: {
+          taskId: 'staged-intent:00000000-0000-4000-8000-000000000000',
+          status: 'Ready',
+        },
+      },
+    })) as ToolResult;
+    expect(setStatus.isError).toBe(true);
+    expect(setStatus.content[0].text).toContain('not a well-formed task id');
+    const getById = (await client.callTool({
+      name: 'task.getById',
+      arguments: {
+        taskId: 'staged-intent:00000000-0000-4000-8000-000000000000',
+      },
+    })) as ToolResult;
+    expect(getById.isError).toBe(true);
+    expect(getById.content[0].text).toContain('not a well-formed task id');
+    await close();
+  });
+
+  it('still rejects a malformed Notion id on task.setDependsOn', async () => {
+    const { client, close } = await connect('mcp-guard-symbolic-4');
+    const result = (await client.callTool({
+      name: 'task.setDependsOn',
+      arguments: {
+        payload: { taskId: '3b022f9152f3810e846bded6111a6bb', dependsOn: [] },
+        groupId: GROUP,
+      },
+    })) as ToolResult;
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain('not a well-formed task id');
+    await close();
   });
 });
