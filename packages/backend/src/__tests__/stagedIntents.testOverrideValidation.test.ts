@@ -72,7 +72,9 @@ describe('test.override stage-time testIds validation', () => {
   it('rejects a module-level id, naming it and an example valid id', () => {
     seedRun('run-a', null, [{ id: PER_TEST, outcome: 'failed' }]);
     expect(() => stage(payload([MODULE], ['run-a']))).toThrow(
-      new RegExp(`test.override rejected[\\s\\S]*${MODULE}[\\s\\S]*${PER_TEST}`),
+      new RegExp(
+        `test.override rejected[\\s\\S]*${MODULE}[\\s\\S]*${PER_TEST}`,
+      ),
     );
   });
 

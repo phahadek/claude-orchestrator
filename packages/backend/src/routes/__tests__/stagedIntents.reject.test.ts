@@ -373,9 +373,9 @@ describe('reject of test.override / report.file staged by a code session', () =>
     });
   };
   beforeEach(() => {
-    db.prepare('DELETE FROM test_run_results WHERE test_request_run_id = ?').run(
-      'run-1',
-    );
+    db.prepare(
+      'DELETE FROM test_run_results WHERE test_request_run_id = ?',
+    ).run('run-1');
     db.prepare('DELETE FROM test_request_runs WHERE id = ?').run('run-1');
     insertTestRequestRun('run-1', 'proj-1', 'hash-1', null, 0);
     insertTestRunResults(
