@@ -52,6 +52,7 @@ import {
   buildOrchestratorMcpServerEntry,
   buildMcpServer,
 } from './orchestratorMcpServer';
+import { createStagedIntentsRouter } from '../routes/stagedIntents';
 import {
   mintStageCredential,
   revokeStageCredential,
@@ -1091,6 +1092,71 @@ describe('taskId argument guard — staged-intent: subject', () => {
     })) as ToolResult;
     expect(result.isError).not.toBe(true);
     await close();
+  });
+
+  it("commits a group staged through the MCP tools with A's Depends On naming B's real id", async () => {
+    const setDependsOn = vi.fn().mockResolvedValue(undefined);
+    const createTask = vi
+      .fn()
+      .mockImplementation(async (fields: { title: string }) =>
+        fields.title === 'Task A' ? 'notion:real-a' : 'notion:real-b',
+      );
+    const originalImpl = vi.mocked(getTaskBackend).getMockImplementation();
+    vi.mocked(getTaskBackend).mockImplementation(
+      () =>
+        ({
+          type: 'notion',
+          fetchTaskPage: vi.fn().mockResolvedValue('## Summary\nok'),
+          setDependsOn,
+          createTask,
+        }) as never,
+    );
+    try {
+      const commitGroup = 'grp-guard-symbolic-commit';
+      const { client, close } = await connect('mcp-guard-symbolic-commit');
+      const stage = async (name: string, payload: Record<string, unknown>) => {
+        const result = (await client.callTool({
+          name,
+          arguments: { payload, groupId: commitGroup },
+        })) as ToolResult;
+        expect(result.isError).not.toBe(true);
+        return (JSON.parse(result.content[0].text) as { id: string }).id;
+      };
+      const a = await stage('task.create', {
+        title: 'Task A',
+        priority: '🔴 High',
+      });
+      const b = await stage('task.create', {
+        title: 'Task B',
+        priority: '🔴 High',
+      });
+      const link = await stage('task.setDependsOn', {
+        taskId: `staged-intent:${a}`,
+        dependsOn: [`staged-intent:${b}`],
+      });
+      await close();
+
+      const app = express();
+      app.use(express.json());
+      app.use('/api', createStagedIntentsRouter());
+      const agent = supertest(app);
+      for (const id of [a, b, link]) {
+        await agent.post(`/api/staged-intents/${id}/approve`).send({});
+      }
+      const commit = await agent
+        .post(`/api/staged-intents/group/${commitGroup}/commit`)
+        .send({});
+
+      expect(commit.status).toBe(200);
+      expect(setDependsOn).toHaveBeenCalledTimes(1);
+      expect(setDependsOn).toHaveBeenCalledWith(
+        'notion:real-a',
+        ['notion:real-b'],
+        expect.objectContaining({ source: 'human' }),
+      );
+    } finally {
+      vi.mocked(getTaskBackend).mockImplementation(originalImpl as never);
+    }
   });
 
   it('leaves an unresolvable staged-intent: subject to the route, not the guard', async () => {
