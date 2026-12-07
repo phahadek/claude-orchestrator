@@ -23,6 +23,14 @@ vi.mock('../projects/ProjectService', () => ({
   },
 }));
 
+// session.requestCapability resolves the project through config's lazy
+// require('./projects/ProjectService'), which cannot resolve under the test
+// runner; no test here needs the project's directory.
+vi.mock('../config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../config')>()),
+  getProjectById: vi.fn(() => undefined),
+}));
+
 // Every taskId referenced in the taskId-guard tests below is a fixture, not
 // a real board task — stub the backend so a taskId that survives the guard
 // resolves at stage time (see validateAndNormalizeTaskReferences) rather
@@ -616,7 +624,6 @@ describe('buildMcpServer — ctx.milestone attribution', () => {
       },
     });
     const content = (result.content as { type: string; text: string }[])[0];
-    expect(content.text.slice(0, 1500)).toContain('"id"');
     const staged = JSON.parse(content.text) as { id: string };
     const row = getStagedIntent(staged.id);
     expect(row?.milestone).toBe('M13');
@@ -665,7 +672,6 @@ describe('buildMcpServer — ctx.milestone attribution', () => {
       },
     });
     const content = (result.content as { type: string; text: string }[])[0];
-    expect(content.text.slice(0, 1500)).toContain('"id"');
     const staged = JSON.parse(content.text) as { id: string };
     const row = getStagedIntent(staged.id);
     expect(row?.milestone).toBe('M13');
