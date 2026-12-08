@@ -473,6 +473,15 @@ describe('stage-proposal MCP tools — schema validation', () => {
     await close();
   });
 
+  it('test.override tool description states testIds must be exact per-test ids, not module or file names', async () => {
+    const { client, close } = await connectedClient();
+    const { tools } = await client.listTools();
+    const overrideTool = tools.find((t) => t.name === 'test.override');
+    expect(overrideTool?.description).toMatch(/exact per-test ids/i);
+    expect(overrideTool?.description).toMatch(/never module or file names/i);
+    await close();
+  });
+
   it('task.setType stages a task.setType intent carrying taskId/type', async () => {
     const { client, close } = await connectedClient();
     const result = await client.callTool({
