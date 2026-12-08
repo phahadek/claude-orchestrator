@@ -5110,7 +5110,7 @@ describe('ingestTestRunResults', () => {
       structured,
     );
 
-    const run = getLatestTestRequestRun('proj-1', 'hash-timeout-incomplete')!;
+    const run = getTestRequestRunById('run-timeout-incomplete')!;
     await ingestTestRunResults(run);
 
     expect(getTestRunSummary('run-timeout-incomplete')?.incomplete).toBe(1);
