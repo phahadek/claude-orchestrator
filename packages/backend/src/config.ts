@@ -1,5 +1,6 @@
 import { getSecret } from './security/secrets';
 import { getOrchestratorConfig } from './config/appConfig';
+import { getRegisteredProjectService } from './projects/projectServiceRegistry';
 import type { NonMilestoneSourceConfig } from './tasks/TaskBackend';
 import { orchestratorMcpToolName, notionMcpToolName } from './mcp/toolNaming';
 import {
@@ -770,25 +771,30 @@ function hydrateProject(p: {
   return config;
 }
 
+function loadProjectService(): NonNullable<
+  ReturnType<typeof getRegisteredProjectService>
+> {
+  return (
+    getRegisteredProjectService() ??
+    (require('./projects/ProjectService') as typeof import('./projects/ProjectService'))
+  );
+}
+
 export function getProjectById(id: string): ProjectConfig | undefined {
-  // Lazy import avoids a circular dependency between config <-> ProjectService.
-  const { ProjectService } =
-    require('./projects/ProjectService') as typeof import('./projects/ProjectService');
+  const { ProjectService } = loadProjectService();
   const project = ProjectService.getById(id);
   return project ? hydrateProject(project) : undefined;
 }
 
 export function getAllProjects(): ProjectConfig[] {
-  const { ProjectService } =
-    require('./projects/ProjectService') as typeof import('./projects/ProjectService');
+  const { ProjectService } = loadProjectService();
   return ProjectService.list().map(hydrateProject);
 }
 
 export function getProjectByGithubRepo(
   githubRepo: string,
 ): ProjectConfig | undefined {
-  const { getProjectRepos } =
-    require('./projects/ProjectService') as typeof import('./projects/ProjectService');
+  const { getProjectRepos } = loadProjectService();
   return getAllProjects().find((p) => getProjectRepos(p).includes(githubRepo));
 }
 
