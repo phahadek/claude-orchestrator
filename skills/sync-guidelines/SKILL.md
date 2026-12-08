@@ -68,6 +68,10 @@ both `load-procedures.mjs` and `inject-code-session-rules.mjs` (absolute paths u
 tree). If the second is missing, tell the human and offer the entry — registration is a manual,
 confirm-gated edit; without it worktree sessions never receive the code-session rules.
 
+The route-client scripts include the PreToolUse gates `skill-invocation-gate.mjs` and
+`deploy-launch-gate.mjs`. Check `hooks.PreToolUse` registers them (`"matcher": "Skill"` and
+`"matcher": "Bash"`, per the README's one-time hook registration); offer the entries if missing.
+
 ## Step 2 — Integrate, per item
 
 For each actionable item:

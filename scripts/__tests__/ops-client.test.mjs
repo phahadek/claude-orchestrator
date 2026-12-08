@@ -183,3 +183,44 @@ describe('ops-client.mjs — set-state output formatting', () => {
     assert.equal(stderr.trim(), 't2 -> resolved [pass]');
   });
 });
+
+describe('ops-client.mjs — usage', () => {
+  const envFor = (port) => ({
+    ORCHESTRATOR_BACKEND_HOST: '127.0.0.1',
+    ORCHESTRATOR_BACKEND_PORT: String(port),
+    ORCHESTRATOR_DEVICE_TOKEN: 'test-token',
+  });
+
+  it('prints the /api/plan-usage body and exits 0', async () => {
+    const body = {
+      available: true,
+      stale: true,
+      fetchedAt: '2026-12-04T01:00:07.000Z',
+      weekly: {
+        percent: 37,
+        resetsAt: '2026-12-10T23:00:00Z',
+        severity: 'normal',
+      },
+    };
+    let url;
+    const port = await startServer((req, res) => {
+      url = req.url;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(body));
+    });
+    const { stdout } = await runScript(['usage'], envFor(port));
+    assert.equal(url, '/api/plan-usage');
+    assert.deepEqual(JSON.parse(stdout), body);
+  });
+
+  it('exits non-zero on a non-2xx route response', async () => {
+    const port = await startServer((req, res) => {
+      res.writeHead(503, { 'Content-Type': 'application/json' });
+      res.end('{"error":"down"}');
+    });
+    await assert.rejects(
+      runScript(['usage'], envFor(port)),
+      (e) => e.code === 1 && /503/.test(e.stderr),
+    );
+  });
+});

@@ -64,6 +64,8 @@ export interface PlanUsage {
   weekly?: UsageWindow;
   /** True when this snapshot is a retained last-known-good value from before a transient poll failure. */
   stale?: boolean;
+  /** ISO time of the 200 response this snapshot was taken from. */
+  fetchedAt?: string;
 }
 
 /**

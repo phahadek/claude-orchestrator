@@ -77,6 +77,19 @@ describe('checkUsageAdmission', () => {
     expect(getUsageDeferral('seven_day')).toBe(Date.parse(resetsAt));
   });
 
+  it('defers on a retained stale snapshot whose weekly window is exhausted', () => {
+    const resetsAt = new Date(Date.now() + 3600_000).toISOString();
+    const result = checkUsageAdmission(
+      usage({
+        stale: true,
+        fetchedAt: new Date(Date.now() - 600_000).toISOString(),
+        weekly: { percent: 100, resetsAt, severity: 'exceeded' },
+      }),
+    );
+    expect(result.allowed).toBe(false);
+    expect(result.window).toBe('seven_day');
+  });
+
   it('treats severity "exceeded" below 100% as exhausted too', () => {
     const resetsAt = new Date(Date.now() + 60_000).toISOString();
     const result = checkUsageAdmission(

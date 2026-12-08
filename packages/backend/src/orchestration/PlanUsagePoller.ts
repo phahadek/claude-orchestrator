@@ -6,8 +6,8 @@ import type { ServerMessage, PlanUsage, UsageWindow } from '../ws/types';
 
 const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
 const POLL_INTERVAL_MS = 60_000;
-/** Consecutive transient failures tolerated before falling back to UNAVAILABLE. */
-const MAX_TRANSIENT_FAILURES = 3;
+const BACKOFF_MS = 5 * 60_000;
+const MAX_BACKOFF_MS = 15 * 60_000;
 
 const UNAVAILABLE: PlanUsage = { available: false };
 
@@ -41,22 +41,27 @@ interface UsageResponse {
  */
 type FetchResult =
   | { kind: 'ok'; usage: PlanUsage }
-  | { kind: 'transient' }
-  | { kind: 'definitive-unavailable' };
+  | { kind: 'rate-limited'; retryAfterMs: number }
+  | { kind: 'transient'; status?: number }
+  | { kind: 'definitive-unavailable' }
+  | { kind: 'skipped' };
 
 /**
  * Polls the Claude subscription plan-usage endpoint every 60s, re-reading the
  * OAuth token from ~/.claude/.credentials.json on each tick (the CLI keeps it
  * refreshed as it spawns sessions — this poller never refreshes it itself).
- * Transient failures (network errors, timeouts, 5xx, a token-refresh race)
- * retain the last-known-good snapshot for up to MAX_TRANSIENT_FAILURES ticks
- * so the UI doesn't flicker; only a definitive signal (401/403, or creds
- * legitimately absent) clears it immediately.
+ * The endpoint rate-limits to roughly one call per 5 min: on 429 polling backs
+ * off (5 min doubling to 15 min, reset by a 200). Any non-200 retains the
+ * last-known-good snapshot (stale, with its original fetchedAt) while a
+ * window's resetsAt is still in the future; only a definitive signal (401/403,
+ * or creds legitimately absent) clears it immediately.
  */
 export class PlanUsagePoller {
   private cache: PlanUsage = UNAVAILABLE;
   private lastGood: PlanUsage | null = null;
-  private consecutiveTransientFailures = 0;
+  private backoffUntil = 0;
+  private backoffMs = BACKOFF_MS;
+  private lastLoggedStatus: number | undefined;
 
   constructor(private readonly broadcast: (msg: ServerMessage) => void) {}
 
@@ -79,7 +84,10 @@ export class PlanUsagePoller {
   }
 
   async poll(): Promise<void> {
-    const result = await this.fetchUsage();
+    const result: FetchResult =
+      Date.now() < this.backoffUntil
+        ? { kind: 'skipped' }
+        : await this.fetchUsage();
     const next = this.resolve(result);
     const changed = JSON.stringify(next) !== JSON.stringify(this.cache);
     this.cache = next;
@@ -90,27 +98,49 @@ export class PlanUsagePoller {
 
   private resolve(result: FetchResult): PlanUsage {
     if (result.kind === 'ok') {
-      this.consecutiveTransientFailures = 0;
+      this.backoffMs = BACKOFF_MS;
+      this.backoffUntil = 0;
+      this.lastLoggedStatus = undefined;
       this.lastGood = result.usage;
       return result.usage;
     }
 
     if (result.kind === 'definitive-unavailable') {
-      this.consecutiveTransientFailures = 0;
+      this.backoffMs = BACKOFF_MS;
+      this.backoffUntil = 0;
+      this.lastLoggedStatus = undefined;
       this.lastGood = null;
       return UNAVAILABLE;
     }
 
-    // Transient failure: hold on to the last-known-good snapshot until we've
-    // seen enough consecutive failures to conclude it's no longer momentary.
-    this.consecutiveTransientFailures += 1;
-    if (
-      this.lastGood &&
-      this.consecutiveTransientFailures <= MAX_TRANSIENT_FAILURES
-    ) {
-      return { ...this.lastGood, stale: true };
+    if (result.kind === 'rate-limited') {
+      this.logStatus(429);
+      const waitMs = Math.max(result.retryAfterMs, this.backoffMs);
+      this.backoffUntil = Date.now() + waitMs;
+      this.backoffMs = Math.min(this.backoffMs * 2, MAX_BACKOFF_MS);
+    } else if (result.kind === 'transient' && result.status !== undefined) {
+      this.logStatus(result.status);
     }
-    return UNAVAILABLE;
+
+    return this.retained();
+  }
+
+  private logStatus(status: number): void {
+    if (this.lastLoggedStatus === status) return;
+    this.lastLoggedStatus = status;
+    logger.warn(`[PlanUsagePoller] usage endpoint responded ${status}`);
+  }
+
+  /** Last good snapshot, stale, minus windows whose reset has passed. */
+  private retained(): PlanUsage {
+    if (!this.lastGood) return UNAVAILABLE;
+    const now = Date.now();
+    const live = (w?: UsageWindow): UsageWindow | undefined =>
+      w && Date.parse(w.resetsAt) > now ? w : undefined;
+    const fiveHour = live(this.lastGood.fiveHour);
+    const weekly = live(this.lastGood.weekly);
+    if (!fiveHour && !weekly) return UNAVAILABLE;
+    return { ...this.lastGood, fiveHour, weekly, stale: true };
   }
 
   private async fetchUsage(): Promise<FetchResult> {
@@ -152,7 +182,15 @@ export class PlanUsagePoller {
     if (res.status === 401 || res.status === 403) {
       return { kind: 'definitive-unavailable' };
     }
-    if (!res.ok) return { kind: 'transient' };
+    if (res.status === 429) {
+      const seconds = Number(res.headers?.get('retry-after'));
+      return {
+        kind: 'rate-limited',
+        retryAfterMs:
+          Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0,
+      };
+    }
+    if (!res.ok) return { kind: 'transient', status: res.status };
 
     let body: UsageResponse;
     try {
@@ -194,6 +232,14 @@ export class PlanUsagePoller {
 
     if (!fiveHour && !weekly) return { kind: 'transient' };
 
-    return { kind: 'ok', usage: { available: true, fiveHour, weekly } };
+    return {
+      kind: 'ok',
+      usage: {
+        available: true,
+        fiveHour,
+        weekly,
+        fetchedAt: new Date().toISOString(),
+      },
+    };
   }
 }

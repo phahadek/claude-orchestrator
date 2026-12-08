@@ -84,6 +84,8 @@ const SCRIPT_SOURCES = [
       'design-load.mjs',
       'investigate-load.mjs',
       'check-task-status.mjs',
+      'skill-invocation-gate.mjs',
+      'deploy-launch-gate.mjs',
       'sync-guidelines-load.mjs',
       'notion-page.mjs',
       'ops-client.mjs',

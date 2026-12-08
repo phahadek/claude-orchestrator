@@ -218,6 +218,24 @@ The interactive, operator-driven session types are Claude Code skills, source-co
               "command": "node ~/.claude/scripts/check-task-status.mjs"
             }
           ]
+        },
+        {
+          "matcher": "Skill",
+          "hooks": [
+            {
+              "type": "command",
+              "command": "node ~/.claude/scripts/skill-invocation-gate.mjs"
+            }
+          ]
+        },
+        {
+          "matcher": "Bash",
+          "hooks": [
+            {
+              "type": "command",
+              "command": "node ~/.claude/scripts/deploy-launch-gate.mjs"
+            }
+          ]
         }
       ]
     }
@@ -227,6 +245,8 @@ The interactive, operator-driven session types are Claude Code skills, source-co
   - `load-procedures.mjs` injects the universal `procedures.md`, but only at the projects root.
   - `inject-code-session-rules.mjs` injects the code-session rules, but only in orchestrator worktrees (`<projectDir>/.claude/worktrees/<uuid>`). Without it, dispatched Code sessions never get those rules.
   - `check-task-status.mjs` blocks creating a task at any status other than `🔲 Backlog`.
+  - `skill-invocation-gate.mjs` (matcher `Skill`) denies a skill call unless the operator's latest message invoked that slash command.
+  - `deploy-launch-gate.mjs` (matcher `Bash`) denies a command containing `/api/deploy/launch` unless the operator's latest message invoked `/deploy`.
 
 - **Non-dev layouts.** If the config tree isn't beside the projects root, set `ORCHESTRATOR_CONFIG_DIR` and `ORCHESTRATOR_PROJECTS_ROOT`. The systemd unit in the config tree sets both.
 

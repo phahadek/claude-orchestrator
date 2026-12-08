@@ -14,6 +14,7 @@
 // Usage:
 //   node gate-state-client.mjs readiness --project <P> --milestone <M>
 //   node gate-state-client.mjs next --project <P> --milestone <M> [--classification <C>] [--limit <N>]
+//   node gate-state-client.mjs list --project <P> --milestone <M> [--state <s>] [--classification <c>] [--limit <n>] [--page <p>]
 //   node gate-state-client.mjs owners --project <P> --milestone <M>
 //   node gate-state-client.mjs item <gateItemId>
 //   node gate-state-client.mjs event <gateItemId> <json-payload>
@@ -159,6 +160,31 @@ export function fetchNextRunnableGateItems({
     token,
     method: 'GET',
     path: `/api/gate/next?${query.toString()}`,
+  });
+}
+
+export function listGateItems({
+  host,
+  port,
+  token,
+  project,
+  milestone,
+  state,
+  classification,
+  limit,
+  page,
+}) {
+  const query = new URLSearchParams({ project, milestone });
+  if (state) query.set('state', state);
+  if (classification) query.set('classification', classification);
+  if (limit !== undefined) query.set('limit', String(limit));
+  if (page !== undefined) query.set('page', String(page));
+  return requestGateState({
+    host,
+    port,
+    token,
+    method: 'GET',
+    path: `/api/gate/items?${query.toString()}`,
   });
 }
 
@@ -366,6 +392,8 @@ function parseFlags(argv) {
     milestone: option('--milestone'),
     classification: option('--classification'),
     limit: option('--limit'),
+    state: option('--state'),
+    page: option('--page'),
   };
 }
 
@@ -373,6 +401,7 @@ const USAGE =
   'usage:\n' +
   '  node gate-state-client.mjs readiness --project <P> --milestone <M>\n' +
   '  node gate-state-client.mjs next --project <P> --milestone <M> [--classification <C>] [--limit <N>]\n' +
+  '  node gate-state-client.mjs list --project <P> --milestone <M> [--state <s>] [--classification <c>] [--limit <n>] [--page <p>]\n' +
   '  node gate-state-client.mjs owners --project <P> --milestone <M>\n' +
   '  node gate-state-client.mjs item <gateItemId>\n' +
   '  node gate-state-client.mjs event <gateItemId> <json-payload>\n' +
@@ -430,6 +459,21 @@ async function main() {
         milestone,
         classification,
         limit,
+      });
+    } else if (command === 'list') {
+      const { project, milestone, state, classification, limit, page } =
+        parseFlags(rest);
+      if (!project || !milestone) return fail(USAGE);
+      result = await listGateItems({
+        host,
+        port,
+        token,
+        project,
+        milestone,
+        state,
+        classification,
+        limit,
+        page,
       });
     } else if (command === 'owners') {
       const { project, milestone } = parseFlags(rest);
