@@ -35,6 +35,13 @@ vi.mock('../../projects/ProjectService', () => ({
   },
 }));
 
+// session.requestCapability resolves the project through config, whose lazy
+// ProjectService load bypasses the factory mock above.
+vi.mock('../../config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../config')>()),
+  getProjectById: vi.fn(() => undefined),
+}));
+
 import { db } from '../../db/db';
 import {
   createStagedIntentsRouter,
