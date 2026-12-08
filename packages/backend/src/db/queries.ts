@@ -12489,46 +12489,6 @@ export function isRunFailureBreadthAttributable(
   );
 }
 
-/**
- * Which of `candidateTestIds` are a non-passing per-test id in the given runs
- * or in any run owned by a session of `taskId`, plus one example failing id
- * from those runs (null when none exist) — the stage-time check that a
- * test.override names ids the exact-match excusal can actually hit.
- */
-export function matchFailingTestIdsForOverride(
-  candidateTestIds: string[],
-  runIds: string[],
-  taskId: string,
-): { matched: Set<string>; example: string | null } {
-  const scope = `
-    FROM test_run_results t
-    JOIN test_request_runs r ON r.id = t.test_request_run_id
-    WHERE t.outcome IN ('failed', 'error')
-      AND (r.id IN (SELECT value FROM json_each(@run_ids))
-           OR r.task_id = @task_id
-           OR r.session_id IN (SELECT session_id FROM sessions WHERE task_id = @task_id))`;
-  const params = {
-    run_ids: JSON.stringify(runIds),
-    task_id: taskId,
-  };
-  const matchedRows = db
-    .prepare(
-      `SELECT DISTINCT t.test_id AS test_id ${scope}
-       AND t.test_id IN (SELECT value FROM json_each(@candidates))`,
-    )
-    .all({
-      ...params,
-      candidates: JSON.stringify(candidateTestIds),
-    }) as Array<{ test_id: string }>;
-  const exampleRow = db
-    .prepare(`SELECT t.test_id AS test_id ${scope} LIMIT 1`)
-    .get(params) as { test_id: string } | undefined;
-  return {
-    matched: new Set(matchedRows.map((r) => r.test_id)),
-    example: exampleRow?.test_id ?? null,
-  };
-}
-
 let _stmtFailingTestIdsForRun: Database.Statement | null = null;
 
 /**

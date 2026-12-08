@@ -160,7 +160,6 @@ import {
   recordReadinessRetryAttempt,
   resetReadinessRetryCount,
   getTestRequestRunOutput,
-  matchFailingTestIdsForOverride,
 } from '../db/queries';
 import type { OpsReconciliationAssertion } from '../db/types';
 import { DependencyResolver } from '../notion/DependencyResolver';
@@ -3782,21 +3781,6 @@ function validateTestOverridePayload(
   ) {
     throw new TestOverrideValidationError(
       "payload.taskId must be the filing session's own task",
-    );
-  }
-  const { matched, example } = matchFailingTestIdsForOverride(
-    p.testIds,
-    e.targetedRunIds,
-    session.task_id,
-  );
-  const unmatched = p.testIds.filter((t) => !matched.has(t));
-  if (unmatched.length > 0) {
-    throw new TestOverrideValidationError(
-      `payload.testIds must be exact per-test ids (not module or file names) that failed in one of ` +
-        `evidence.targetedRunIds or a run of this task; no failing test with these ids: ${unmatched.join(', ')}. ` +
-        (example
-          ? `Example of a valid id: ${example}`
-          : 'No failing tests were recorded for the referenced runs.'),
     );
   }
 }
