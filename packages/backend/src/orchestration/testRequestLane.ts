@@ -2933,8 +2933,15 @@ export async function ingestTestRunResults(
 async function dispatchIngestion(
   run: TestRequestRunRow,
   tests: NewTestRunResultRow[],
-  incomplete: boolean,
+  reportIncomplete: boolean,
 ): Promise<void> {
+  // A killed run (timeout/crash/OOM) has no complete verdict even when every
+  // expected report file exists, since pytest writes its JUnit file on SIGTERM.
+  const incomplete =
+    reportIncomplete ||
+    run.failure_reason === 'timeout' ||
+    run.failure_reason === 'worker_crash' ||
+    !!run.oom_killed;
   const windowN = typedGetSetting('flip_rate_window_n');
   const thresholdK = typedGetSetting('flip_rate_threshold_k');
   await ingestTestRunResultsOffMainThread(

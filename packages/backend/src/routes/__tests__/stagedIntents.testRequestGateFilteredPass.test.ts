@@ -219,4 +219,49 @@ describe('triggerTestRequestExecution — test_request_gate state consistency', 
     const row = getTestRequestRunById(runId);
     expect(row?.state).toBe('failed');
   });
+
+  it.each([
+    ['timedOut', { timedOut: true }],
+    ['oomKilled', { oomKilled: true }],
+  ])(
+    'never excuses a %s run to passed, even if the filter would report filtered_pass',
+    async (_label, flag) => {
+      setUpSession('sess-1');
+      const intent = stageTestRequest('sess-1') as StagedIntent;
+      const runId = `run-killed-${_label}`;
+      seedRawFailedRun(runId);
+
+      mockAdmitTestRequest.mockReturnValue({
+        runId,
+        status: 'running',
+        position: 0,
+        queueDepth: 0,
+        reused: false,
+        result: Promise.resolve({
+          passed: false,
+          output: 'killed part-way',
+          runId,
+          ...flag,
+        }),
+      });
+      mockFilterBaseAttributableFailuresForF2Gate.mockResolvedValue({
+        result: {
+          outcome: 'filtered_pass',
+          passed: true,
+          excludedTests: [{ test_id: 't1', name: 'breadth test' }],
+          flakyExcludedTests: [],
+          remainingTests: [],
+          baseRun: null,
+        },
+        guardBlocked: [],
+      });
+
+      await triggerTestRequestExecution(intent, undefined);
+
+      expect(
+        mockFilterBaseAttributableFailuresForF2Gate,
+      ).not.toHaveBeenCalled();
+      expect(getTestRequestRunById(runId)?.state).toBe('failed');
+    },
+  );
 });
