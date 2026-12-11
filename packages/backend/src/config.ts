@@ -1,5 +1,6 @@
 import { getSecret } from './security/secrets';
 import { getOrchestratorConfig } from './config/appConfig';
+import { getRegisteredProjectService } from './projects/projectServiceRegistry';
 import type { NonMilestoneSourceConfig } from './tasks/TaskBackend';
 import { orchestratorMcpToolName, notionMcpToolName } from './mcp/toolNaming';
 import {
@@ -770,24 +771,12 @@ function hydrateProject(p: {
   return config;
 }
 
-type ProjectServiceModule = typeof import('./projects/ProjectService');
-let projectServiceModule: ProjectServiceModule | undefined;
-
-// ProjectService imports config, so it can't be imported statically here. A
-// deferred import() runs after this module has finished evaluating, and unlike
-// a bare require() of the extensionless .ts path it resolves (and honours
-// vi.mock) under vitest.
-import('./projects/ProjectService').then(
-  (mod) => {
-    projectServiceModule = mod;
-  },
-  () => undefined,
-);
-
-function loadProjectService(): ProjectServiceModule {
+function loadProjectService(): NonNullable<
+  ReturnType<typeof getRegisteredProjectService>
+> {
   return (
-    projectServiceModule ??
-    (require('./projects/ProjectService') as ProjectServiceModule)
+    getRegisteredProjectService() ??
+    (require('./projects/ProjectService') as typeof import('./projects/ProjectService'))
   );
 }
 
