@@ -1,5 +1,12 @@
+import { execFile } from 'child_process';
 import fs from 'fs';
 import path from 'path';
+import { promisify } from 'util';
+import { readBlobs } from '../orchestration/combinedTree';
+import {
+  fetchBaseBranch,
+  mergeTreeOid,
+} from '../orchestration/localBranchHelpers';
 import { getAllProjects, getProjectByGithubRepo } from '../config';
 import { logger } from '../logger';
 import { setPauseReason } from '../db/queries';
@@ -96,6 +103,140 @@ export async function checkMigrationNumberCollision(
   return { ok: false, collisions, nextFree };
 }
 
+const execFileAsync = promisify(execFile);
+
+interface AlembicRevision {
+  revision: string;
+  downRevisions: string[];
+}
+
+/** Text after `<name> [: annotation] =` on a line starting with `name`, or null. */
+function valueAfter(source: string, name: string): string | null {
+  let offset = 0;
+  for (const line of source.split('\n')) {
+    const lineStart = offset;
+    offset += line.length + 1;
+    if (!line.startsWith(name)) continue;
+    const after = line.slice(name.length);
+    if (!/^[\s:=]/.test(after)) continue;
+    const eq = after.indexOf('=');
+    if (eq < 0) continue;
+    return source.slice(lineStart + name.length + eq + 1).trimStart();
+  }
+  return null;
+}
+
+/** Parses the module-level `revision` / `down_revision` of an Alembic file; null when it has no revision. */
+export function parseAlembicRevision(source: string): AlembicRevision | null {
+  const revRest = valueAfter(source, 'revision');
+  const revision = revRest?.match(/^['"]([^'"\n]+)['"]/)?.[1];
+  if (!revision) return null;
+
+  const rest = valueAfter(source, 'down_revision');
+  if (rest === null) return { revision, downRevisions: [] };
+  let expr: string;
+  const opener = rest[0];
+  if (opener === '(' || opener === '[') {
+    const close = rest.indexOf(opener === '(' ? ')' : ']');
+    expr = close < 0 ? rest : rest.slice(0, close);
+  } else {
+    expr = rest.split('\n')[0];
+  }
+  const downRevisions = [...expr.matchAll(/'([^']+)'|"([^"]+)"/g)].map(
+    (m) => m[1] ?? m[2],
+  );
+  return { revision, downRevisions };
+}
+
+export function alembicHeads(sources: string[]): string[] {
+  const revs = sources
+    .map(parseAlembicRevision)
+    .filter((r): r is AlembicRevision => r !== null);
+  const parents = new Set(revs.flatMap((r) => r.downRevisions));
+  return revs.map((r) => r.revision).filter((r) => !parents.has(r));
+}
+
+async function git(cwd: string, args: string[]): Promise<string> {
+  const { stdout } = await execFileAsync('git', args, {
+    cwd,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  return stdout;
+}
+
+async function alembicHeadsAtTree(
+  repoDir: string,
+  treeish: string,
+  dir: string,
+): Promise<string[]> {
+  const cleanDir = dir.replace(/^\/+|\/+$/g, '');
+  const out = await git(repoDir, [
+    'ls-tree',
+    '-z',
+    treeish,
+    '--',
+    `${cleanDir}/`,
+  ]);
+  const oids: string[] = [];
+  for (const rec of out.split('\0')) {
+    if (!rec) continue;
+    const tab = rec.indexOf('\t');
+    const [, type, oid] = rec.slice(0, tab).split(' ');
+    if (type === 'blob' && rec.slice(tab + 1).endsWith('.py')) oids.push(oid);
+  }
+  if (oids.length === 0) return [];
+  const blobs = await readBlobs(repoDir, oids);
+  return alembicHeads(
+    oids.map((oid) => {
+      const b = blobs.get(oid);
+      if (!b) throw new Error(`blob ${oid} missing from ${treeish}`);
+      return b.toString('utf8');
+    }),
+  );
+}
+
+export type MigrationHeadForkResult =
+  | { ok: true }
+  | { ok: false; combinedHeads: string[]; baseHeads: string[] };
+
+/**
+ * Static graph check on head ⊕ current base, with no checkout and no test run.
+ * Throws when the PR head or trees can't be read — callers fail closed. A
+ * textual merge conflict is ok here: it is reported elsewhere.
+ */
+export async function checkAlembicHeadFork(
+  repoDir: string,
+  pr: { prNumber: number; baseBranch: string },
+  dir: string,
+): Promise<MigrationHeadForkResult> {
+  await fetchBaseBranch(repoDir, pr.baseBranch);
+  await git(repoDir, ['fetch', 'origin', `pull/${pr.prNumber}/head`]);
+  const headSha = (
+    await git(repoDir, ['rev-parse', '--verify', 'FETCH_HEAD^{commit}'])
+  ).trim();
+  const baseSha = (
+    await git(repoDir, [
+      'rev-parse',
+      '--verify',
+      `origin/${pr.baseBranch}^{commit}`,
+    ]).catch(() =>
+      git(repoDir, ['rev-parse', '--verify', `${pr.baseBranch}^{commit}`]),
+    )
+  ).trim();
+  const merged = await mergeTreeOid(repoDir, headSha, baseSha);
+  if (merged.status === 'conflict') return { ok: true };
+  if (merged.status === 'error') throw new Error(merged.detail);
+
+  const [baseHeads, combinedHeads] = await Promise.all([
+    alembicHeadsAtTree(repoDir, baseSha, dir),
+    alembicHeadsAtTree(repoDir, merged.treeOid, dir),
+  ]);
+  if (combinedHeads.length > 1 && combinedHeads.length > baseHeads.length) {
+    return { ok: false, combinedHeads, baseHeads };
+  }
+  return { ok: true };
+}
+
 export type MigrationGuardOutcome =
   | { ok: true }
   | { ok: false; kind: 'collision' | 'check_failed'; message: string };
@@ -117,6 +258,79 @@ export async function guardMigrationNumbersBeforeMerge(
   const migrations = loadOrchestratorConfig(project.projectDir).migrations;
   if (!migrations) return { ok: true };
 
+  if (migrations.filename_pattern !== undefined) {
+    const numbers = await guardNumbers(
+      github,
+      sessions,
+      pr,
+      migrations.dir,
+      migrations.filename_pattern,
+    );
+    if (!numbers.ok) return numbers;
+  }
+  if (migrations.graph === 'alembic') {
+    return guardHeadFork(sessions, pr, project.projectDir, migrations.dir);
+  }
+  return { ok: true };
+}
+
+async function guardHeadFork(
+  sessions: Pick<SessionManager, 'enqueueFeedback'> | undefined,
+  pr: PullRequestRow,
+  projectDir: string,
+  dir: string,
+): Promise<MigrationGuardOutcome> {
+  const baseBranch = pr.base_branch ?? 'dev';
+  let result: MigrationHeadForkResult;
+  try {
+    result = await checkAlembicHeadFork(
+      projectDir,
+      { prNumber: pr.pr_number, baseBranch },
+      dir,
+    );
+  } catch (err) {
+    const message = `migration-head check could not read ${pr.repo}@${baseBranch}: ${(err as Error).message}`;
+    logger.warn(
+      `[migrationNumberGuard] PR #${pr.pr_number}: ${message} — failing closed`,
+    );
+    return { ok: false, kind: 'check_failed', message };
+  }
+  if (result.ok) return { ok: true };
+
+  const baseHead = result.baseHeads.join(', ');
+  const detail = `Merging onto ${baseBranch} would leave ${result.combinedHeads.length} Alembic heads (${result.combinedHeads.join(', ')}); ${baseBranch} head is ${baseHead || 'none'}.`;
+  setPauseReason(pr.pr_number, pr.repo, 'migration_head_fork', detail);
+  if (pr.task_id) emitTaskUpdated(pr.task_id);
+  logger.info(
+    `[migrationNumberGuard] PR #${pr.pr_number}: migration head fork — ${detail}`,
+  );
+
+  if (pr.session_id && sessions) {
+    const feedback =
+      `PR #${pr.pr_number} cannot merge: ${detail} ` +
+      `Merge ${baseBranch} into your branch and set your new migration's down_revision to ${baseHead}. Do not add a merge migration.`;
+    try {
+      await sessions.enqueueFeedback(
+        pr.session_id,
+        'migration-head-fork',
+        feedback,
+      );
+    } catch (err) {
+      logger.warn(
+        `[migrationNumberGuard] PR #${pr.pr_number}: enqueueFeedback failed: ${(err as Error).message}`,
+      );
+    }
+  }
+  return { ok: false, kind: 'collision', message: detail };
+}
+
+async function guardNumbers(
+  github: GuardGithub,
+  sessions: Pick<SessionManager, 'enqueueFeedback'> | undefined,
+  pr: PullRequestRow,
+  dir: string,
+  filenamePattern: string,
+): Promise<MigrationGuardOutcome> {
   const baseBranch = pr.base_branch ?? 'dev';
   let result: MigrationCollisionResult;
   try {
@@ -124,9 +338,9 @@ export async function guardMigrationNumbersBeforeMerge(
       github,
       { prNumber: pr.pr_number, repo: pr.repo, baseBranch },
       {
-        dir: migrations.dir,
+        dir,
         // eslint-disable-next-line security/detect-non-literal-regexp -- pattern comes from the project's own .claude-orchestrator.yml config, already regex-validated by loadOrchestratorConfig.
-        filenamePattern: new RegExp(migrations.filename_pattern),
+        filenamePattern: new RegExp(filenamePattern),
       },
     );
   } catch (err) {

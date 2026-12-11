@@ -70,6 +70,7 @@ export type CanonicalPauseReason =
   | 'test_runner_unreachable'
   | 'unexercised_paths'
   | 'migration_number_collision'
+  | 'migration_head_fork'
   | 'orchestrator_mcp_connect_failed'
   | 'auth_failed';
 
@@ -336,6 +337,11 @@ export const PAUSE_REASON_REGISTRY: Record<
   // the PR). The session is told to renumber; the next push re-runs the
   // pipeline and the guard re-checks.
   migration_number_collision: {
+    source: 'merge',
+    severity: 'recoverable',
+    retry_strategy: 'automatic',
+  },
+  migration_head_fork: {
     source: 'merge',
     severity: 'recoverable',
     retry_strategy: 'automatic',
@@ -659,6 +665,7 @@ const RECOVERY_ACTION_MAP: Record<
   // flow. Mirrors the other non-automatable, human-adjudicated escalation
   // reasons rather than inventing new discharge machinery.
   baseline_escalation_floor: 'none',
+  migration_head_fork: 'none', // recoverable+automatic: the session merges base and re-points down_revision; the next merge attempt re-checks
   migration_number_collision: 'none', // recoverable+automatic: the session renumbers and pushes; the next merge attempt re-checks
   depth_review_escalation: 'none', // same shape as baseline_escalation_floor; can be raised with no linked session to route to
   depth_review_pending: 'none', // recoverable+automatic: clears itself within dispatchDepthReview's timeout ceiling

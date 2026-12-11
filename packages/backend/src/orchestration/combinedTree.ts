@@ -59,7 +59,7 @@ async function hashTreeContent(
   return hash.digest('hex');
 }
 
-function readBlobs(
+export function readBlobs(
   repoDir: string,
   oids: string[],
 ): Promise<Map<string, Buffer>> {
