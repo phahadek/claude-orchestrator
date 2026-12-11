@@ -675,6 +675,85 @@ describe('NotionClient.fetchTaskPage() — nested blocks', () => {
     expect(result.rawMarkdown).toBe('## Summary\nBody text\n- item');
     expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
+
+  const row = (id: string, cells: string[]) => ({
+    id,
+    type: 'table_row',
+    has_children: false,
+    table_row: { cells: cells.map((c) => [{ plain_text: c }]) },
+  });
+  const table = (id: string, header: boolean, width: number) => ({
+    id,
+    type: 'table',
+    has_children: true,
+    table: { has_column_header: header, table_width: width },
+  });
+
+  it('renders a table with a column header as header, separator, data row at its own indent', async () => {
+    route({
+      abc: [[blk('p', 'bulleted_list_item', 'Q', true)]],
+      p: [[table('t', true, 2)]],
+      t: [[row('r1', ['A', 'B']), row('r2', ['1', '2'])]],
+    });
+    const result = await new NotionClient().fetchTaskPage('notion:abc');
+    expect(result.rawMarkdown).toBe(
+      '- Q\n  | A | B |\n  | --- | --- |\n  | 1 | 2 |',
+    );
+  });
+
+  it('omits the separator row when the table has no column header', async () => {
+    route({
+      abc: [[table('t', false, 2)]],
+      t: [[row('r1', ['A', 'B']), row('r2', ['1', '2'])]],
+    });
+    const result = await new NotionClient().fetchTaskPage('notion:abc');
+    expect(result.rawMarkdown).toBe('| A | B |\n| 1 | 2 |');
+  });
+
+  it('renders table rows beyond one page of children', async () => {
+    route({
+      abc: [[table('t', true, 1)]],
+      t: [[row('r1', ['H']), row('r2', ['x'])], [row('r3', ['y'])]],
+    });
+    const result = await new NotionClient().fetchTaskPage('notion:abc');
+    expect(result.rawMarkdown).toBe('| H |\n| --- |\n| x |\n| y |');
+  });
+
+  it('fetchPageMarkdown renders tables and nested children', async () => {
+    route({
+      abc: [
+        [
+          blk('h', 'heading_2', 'Modes'),
+          table('t', true, 2),
+          blk('b', 'bulleted_list_item', 'top', true),
+        ],
+      ],
+      t: [[row('r1', ['A', 'B']), row('r2', ['1', '2'])]],
+      b: [[blk('c', 'bulleted_list_item', 'nested')]],
+    });
+    const result = await new NotionClient().fetchPageMarkdown('notion:abc');
+    expect(result.markdown).toBe(
+      '## Modes\n| A | B |\n| --- | --- |\n| 1 | 2 |\n- top\n  - nested',
+    );
+  });
+});
+
+describe('blockToLine() — table_row', () => {
+  it('renders cells as a pipe row and escapes literal pipes', () => {
+    const cell = (s: string) => [{ plain_text: s }];
+    expect(
+      blockToLine({
+        type: 'table_row',
+        table_row: { cells: [cell('Mode'), cell('When'), cell('Posture')] },
+      }),
+    ).toBe('| Mode | When | Posture |');
+    expect(
+      blockToLine({
+        type: 'table_row',
+        table_row: { cells: [cell('a|b')] },
+      }),
+    ).toBe('| a\\|b |');
+  });
 });
 
 describe('NotionClient.patchBodySection()', () => {

@@ -259,6 +259,7 @@ import {
   bashCapabilityConfersNetworkMutation,
 } from '../session/orchestrator-config';
 import { runtimeSettings, getProjectById } from '../config';
+import '../projects/ProjectService';
 import { getDataDir } from '../config/dataDir';
 import { typedGetSetting } from '../config/settings';
 import {

@@ -26,6 +26,7 @@ import type {
 import type { NonMilestoneSourceConfig } from '../tasks/TaskBackend';
 import { recordEvent } from '../audit/AuditLog';
 import { normalizePath } from '../config';
+import { registerProjectService } from './projectServiceRegistry';
 import { logger } from '../logger';
 import { extractMilestoneToken } from './milestoneToken';
 import {
@@ -452,5 +453,7 @@ export const ProjectService = {
     return rowToProject(row, listMilestonesByProject(projectId));
   },
 };
+
+registerProjectService({ ProjectService, getProjectRepos });
 
 export type { ProjectPatch, MilestonePatch };

@@ -145,6 +145,9 @@ vi.mock('../../session/autofix-runner', async (importOriginal) => {
   };
 });
 
+// The lane resolves projects through config's real getProjectById, which
+// reaches ProjectService only once it has registered itself on load.
+import '../../projects/ProjectService';
 import { db } from '../../db/db';
 import { readRecentTestOutcomes } from '../../db/testSampleStore';
 import {
