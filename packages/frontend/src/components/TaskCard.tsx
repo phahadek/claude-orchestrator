@@ -119,6 +119,8 @@ const PAUSE_REASON_LABELS: Record<PauseReason, string> = {
     'Sign-off required — the diff touches CI/workflow config, migrations, auth, or secrets (baseline escalation floor). Approve the PR to sign off.',
   migration_number_collision:
     "This PR's new migration number already exists on the base branch — the session has been asked to renumber it; the merge is retried after the next push.",
+  migration_head_fork:
+    'Merging this PR would leave the base branch with more than one Alembic head — the session has been asked to re-point its migration at the base head; the merge is retried after the next push.',
   depth_review_escalation:
     'Depth review found a security/concurrency/reliability/data-integrity defect beyond spec-conformance — see the review summary for details and resolve manually.',
   depth_review_pending:

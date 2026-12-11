@@ -162,7 +162,12 @@ export interface OrchestratorConfig {
    * of `filename_pattern` is the migration number. Undefined (absent or
    * invalid) = guard disabled.
    */
-  migrations?: { dir: string; filename_pattern: string };
+  migrations?: {
+    dir: string;
+    filename_pattern?: string;
+    /** 'alembic' enables the merge-time single-head check on the combined tree. */
+    graph?: 'alembic';
+  };
   /** Additive-only extra tripwire paths/terms for Code auto-approval (groom/codeAutoApproveTripwire.ts). No key removes a default. */
   codeAutoApprove?: { tripwireExtra: { paths: string[]; terms: string[] } };
   /** Commands the orchestrator runs as authoritative tests, per head-SHA. Empty = feature off. */
@@ -660,19 +665,33 @@ function parseMigrationsConfig(raw: unknown): OrchestratorConfig['migrations'] {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
     return undefined;
   }
-  const { dir, filename_pattern } = raw as Record<string, unknown>;
+  const { dir, filename_pattern, graph } = raw as Record<string, unknown>;
   if (typeof dir !== 'string' || dir.trim() === '') return undefined;
-  if (typeof filename_pattern !== 'string') return undefined;
-  try {
-    // eslint-disable-next-line security/detect-non-literal-regexp -- pattern comes from the project's own .claude-orchestrator.yml config, never external/user input.
-    new RegExp(filename_pattern);
-  } catch {
+  if (graph !== undefined && graph !== 'alembic') {
     logger.warn(
-      `[orchestrator-config] migrations.filename_pattern is not a valid regex — migration guard disabled`,
+      `[orchestrator-config] migrations.graph must be "alembic" — migration guard disabled`,
     );
     return undefined;
   }
-  return { dir, filename_pattern };
+  if (graph === undefined && typeof filename_pattern !== 'string') {
+    return undefined;
+  }
+  if (typeof filename_pattern === 'string') {
+    try {
+      // eslint-disable-next-line security/detect-non-literal-regexp -- pattern comes from the project's own .claude-orchestrator.yml config, never external/user input.
+      new RegExp(filename_pattern);
+    } catch {
+      logger.warn(
+        `[orchestrator-config] migrations.filename_pattern is not a valid regex — migration guard disabled`,
+      );
+      return undefined;
+    }
+  }
+  return {
+    dir,
+    ...(typeof filename_pattern === 'string' ? { filename_pattern } : {}),
+    ...(graph === 'alembic' ? { graph } : {}),
+  };
 }
 
 /**

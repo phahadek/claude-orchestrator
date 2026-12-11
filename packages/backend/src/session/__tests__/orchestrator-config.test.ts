@@ -51,6 +51,38 @@ describe('loadOrchestratorConfig', () => {
     vi.restoreAllMocks();
   });
 
+  describe('migrations block', () => {
+    const load = (lines: string[]) => {
+      fs.writeFileSync(
+        path.join(tmpDir, '.claude-orchestrator.yml'),
+        ['migrations:', ...lines.map((l) => `  ${l}`)].join('\n'),
+      );
+      return loadOrchestratorConfig(tmpDir).migrations;
+    };
+
+    it('accepts {dir, graph: alembic} without filename_pattern', () => {
+      expect(load(['dir: db/versions', 'graph: alembic'])).toEqual({
+        dir: 'db/versions',
+        graph: 'alembic',
+      });
+    });
+
+    it('still accepts {dir, filename_pattern}', () => {
+      expect(load(['dir: m', "filename_pattern: '^(\\d+)_'"])).toEqual({
+        dir: 'm',
+        filename_pattern: '^(\\d+)_',
+      });
+    });
+
+    it('rejects an unknown graph value', () => {
+      expect(load(['dir: m', 'graph: flyway'])).toBeUndefined();
+    });
+
+    it('rejects a block with neither filename_pattern nor graph', () => {
+      expect(load(['dir: m'])).toBeUndefined();
+    });
+  });
+
   it('returns defaults when .claude-orchestrator.yml is absent', () => {
     const config = loadOrchestratorConfig(tmpDir);
     expect(config.autofix).toEqual([]);
