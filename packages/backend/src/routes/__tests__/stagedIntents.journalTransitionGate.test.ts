@@ -10,6 +10,11 @@
  * before apply still fails safely at apply (the apply-time check retained).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+vi.mock('../../config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../config')>()),
+  getProjectById: () => undefined,
+}));
 import express from 'express';
 import supertest from 'supertest';
 

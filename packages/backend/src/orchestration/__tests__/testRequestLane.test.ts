@@ -5086,6 +5086,36 @@ describe('ingestTestRunResults', () => {
     expect(summary.total_duration_ms).toBe(60);
   });
 
+  it('records a timed-out run as incomplete even when its report parsed as complete', async () => {
+    const structured = JSON.stringify({
+      suites: [
+        {
+          tests: [{ id: 't1', name: 'n1', outcome: 'passed', durationMs: 10 }],
+        },
+      ],
+    });
+    insertTestRequestRun(
+      'run-timeout-incomplete',
+      'proj-1',
+      'hash-timeout-incomplete',
+      null,
+      Date.now(),
+      0,
+    );
+    completeTestRequestRun(
+      'run-timeout-incomplete',
+      'failed',
+      'timed out',
+      'timeout',
+      structured,
+    );
+
+    const run = getTestRequestRunById('run-timeout-incomplete')!;
+    await ingestTestRunResults(run);
+
+    expect(getTestRunSummary('run-timeout-incomplete')?.incomplete).toBe(1);
+  });
+
   it('is idempotent — calling it twice does not duplicate the raw failure row, the summary, or the digest', async () => {
     const structured = JSON.stringify({
       suites: [

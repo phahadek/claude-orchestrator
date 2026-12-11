@@ -10,6 +10,11 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+
+vi.mock('../config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../config')>()),
+  getProjectById: () => undefined,
+}));
 import express from 'express';
 import supertest from 'supertest';
 

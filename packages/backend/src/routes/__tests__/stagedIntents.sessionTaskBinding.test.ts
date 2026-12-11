@@ -16,6 +16,11 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+vi.mock('../../config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../config')>()),
+  getProjectById: () => undefined,
+}));
+
 const { mockGetSession } = vi.hoisted(() => ({
   mockGetSession: vi.fn(),
 }));

@@ -8441,7 +8441,8 @@ export async function triggerTestRequestExecution(
   // orchestration/baseAttributableFilter.ts.
   let filterResult: BaseAttributableFilterResult | null = null;
   let guardBlocked: FailingTest[] = [];
-  if (runId && !result.passed && !executionFailed && !cancelled) {
+  const killed = !!(result.timedOut || result.oomKilled);
+  if (runId && !result.passed && !executionFailed && !cancelled && !killed) {
     const project = getProjectById(intent.projectId);
     const run = getTestRequestRunById(runId);
     if (project && run && inputs.ok) {

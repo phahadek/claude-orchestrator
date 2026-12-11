@@ -9,6 +9,11 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+vi.mock('../../config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../config')>()),
+  getProjectById: () => undefined,
+}));
 import { EventEmitter } from 'events';
 import express from 'express';
 import supertest from 'supertest';
