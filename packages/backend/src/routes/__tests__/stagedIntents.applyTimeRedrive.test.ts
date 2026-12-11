@@ -953,7 +953,7 @@ describe('commitGroupIntents — transient Notion apply failure keeps the group 
   }
 
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   });
 
   afterEach(() => {

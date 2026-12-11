@@ -258,9 +258,7 @@ import {
   bashCapabilityConfersPrivilegeEscalation,
   bashCapabilityConfersNetworkMutation,
 } from '../session/orchestrator-config';
-import { runtimeSettings, getProjectById } from '../config';
-import '../projects/ProjectService';
-import { getDataDir } from '../config/dataDir';
+import { runtimeSettings, getProjectById } from '../config';import { getDataDir } from '../config/dataDir';
 import { typedGetSetting } from '../config/settings';
 import {
   loadOrchestratorConfig,
