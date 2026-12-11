@@ -17,7 +17,14 @@ vi.mock('../projects/ProjectService', () => ({
       id === 'proj-1'
         ? {
             id: 'proj-1',
-            milestones: [{ id: 'ms-13', name: 'M13', canonicalShortId: 'M13' }],
+            milestones: [
+              {
+                id: 'ms-13',
+                name: 'M13',
+                canonicalShortId: 'M13',
+                sourceId: 'db-ms-13',
+              },
+            ],
           }
         : undefined,
   },
@@ -1125,10 +1132,12 @@ describe('taskId argument guard — staged-intent: subject', () => {
       const a = await stage('task.create', {
         title: 'Task A',
         priority: '🔴 High',
+        milestone: 'M13',
       });
       const b = await stage('task.create', {
         title: 'Task B',
         priority: '🔴 High',
+        milestone: 'M13',
       });
       const link = await stage('task.setDependsOn', {
         taskId: `staged-intent:${a}`,
@@ -1147,7 +1156,7 @@ describe('taskId argument guard — staged-intent: subject', () => {
         .post(`/api/staged-intents/group/${commitGroup}/commit`)
         .send({});
 
-      expect(commit.status).toBe(200);
+      expect(commit.status, JSON.stringify(commit.body)).toBe(200);
       expect(setDependsOn).toHaveBeenCalledTimes(1);
       expect(setDependsOn).toHaveBeenCalledWith(
         'notion:real-a',
