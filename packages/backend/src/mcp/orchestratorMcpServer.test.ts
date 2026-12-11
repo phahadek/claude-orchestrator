@@ -1147,7 +1147,7 @@ describe('taskId argument guard — staged-intent: subject', () => {
         .post(`/api/staged-intents/group/${commitGroup}/commit`)
         .send({});
 
-      expect(commit.status).toBe(200);
+      expect(commit.status, JSON.stringify(commit.body)).toBe(200);
       expect(setDependsOn).toHaveBeenCalledTimes(1);
       expect(setDependsOn).toHaveBeenCalledWith(
         'notion:real-a',
