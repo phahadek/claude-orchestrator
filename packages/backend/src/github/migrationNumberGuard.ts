@@ -110,17 +110,30 @@ interface AlembicRevision {
   downRevisions: string[];
 }
 
+/** Text after `<name> [: annotation] =` on a line starting with `name`, or null. */
+function valueAfter(source: string, name: string): string | null {
+  let offset = 0;
+  for (const line of source.split('\n')) {
+    const lineStart = offset;
+    offset += line.length + 1;
+    if (!line.startsWith(name)) continue;
+    const after = line.slice(name.length);
+    if (!/^[\s:=]/.test(after)) continue;
+    const eq = after.indexOf('=');
+    if (eq < 0) continue;
+    return source.slice(lineStart + name.length + eq + 1).trimStart();
+  }
+  return null;
+}
+
 /** Parses the module-level `revision` / `down_revision` of an Alembic file; null when it has no revision. */
 export function parseAlembicRevision(source: string): AlembicRevision | null {
-  const rev = source.match(
-    /^revision\s*(?::[^=\n]+)?=\s*(?:'([^']+)'|"([^"]+)")/m,
-  );
-  const revision = rev?.[1] ?? rev?.[2];
+  const revRest = valueAfter(source, 'revision');
+  const revision = revRest?.match(/^['"]([^'"\n]+)['"]/)?.[1];
   if (!revision) return null;
 
-  const down = source.match(/^down_revision\s*(?::[^=\n]+)?=\s*/m);
-  if (!down || down.index === undefined) return { revision, downRevisions: [] };
-  const rest = source.slice(down.index + down[0].length);
+  const rest = valueAfter(source, 'down_revision');
+  if (rest === null) return { revision, downRevisions: [] };
   let expr: string;
   const opener = rest[0];
   if (opener === '(' || opener === '[') {
