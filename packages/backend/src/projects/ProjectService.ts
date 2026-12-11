@@ -25,7 +25,8 @@ import type {
 } from '../db/types';
 import type { NonMilestoneSourceConfig } from '../tasks/TaskBackend';
 import { recordEvent } from '../audit/AuditLog';
-import { normalizePath } from '../config';import { logger } from '../logger';
+import { normalizePath } from '../config';
+import { logger } from '../logger';
 import { extractMilestoneToken } from './milestoneToken';
 import {
   registerMilestoneInManifest,

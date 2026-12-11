@@ -1,5 +1,6 @@
 import { getSecret } from './security/secrets';
-import { getOrchestratorConfig } from './config/appConfig';import type { NonMilestoneSourceConfig } from './tasks/TaskBackend';
+import { getOrchestratorConfig } from './config/appConfig';
+import type { NonMilestoneSourceConfig } from './tasks/TaskBackend';
 import { orchestratorMcpToolName, notionMcpToolName } from './mcp/toolNaming';
 import {
   PLANNING_INTENT_KINDS,
