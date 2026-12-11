@@ -157,9 +157,9 @@ function pauseIntervals(sessionId: string, reason: string): number {
   return (
     db
       .prepare(
-        'SELECT COUNT(*) AS n FROM session_pause_intervals WHERE session_id = ? AND pause_reason = ?',
+        'SELECT COUNT(*) AS n FROM session_pause_intervals WHERE session_id = ? AND pause_reason LIKE ?',
       )
-      .get(sessionId, reason) as { n: number }
+      .get(sessionId, `%"reason":"${reason}"%`) as { n: number }
   ).n;
 }
 
