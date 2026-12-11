@@ -1238,6 +1238,16 @@ The full task spec and all rules are in your system prompt. Begin implementing d
         return;
       }
 
+      // A 429 result carries is_error: true, so it must park here, ahead of
+      // the generic cli_result_error branch, to keep the session's worktree
+      // progress and inform the usage-admission gate.
+      if (this.isUsageLimitTermination()) {
+        this.retryCount = 0;
+        this.recordUsageLimitTermination();
+        await this.handleCleanExit();
+        return;
+      }
+
       const cliErrorDetail = this.getLastResultErrorDetail();
       if (cliErrorDetail !== undefined) {
         this.retryCount = 0;
@@ -1284,9 +1294,6 @@ The full task spec and all rules are in your system prompt. Begin implementing d
         (exitCode === null && this.wasLastEventSuccessfulResult())
       ) {
         this.retryCount = 0;
-        if (this.isUsageLimitTermination()) {
-          this.recordUsageLimitTermination();
-        }
         await this.handleCleanExit();
         return;
       }
@@ -1539,9 +1546,8 @@ The full task spec and all rules are in your system prompt. Begin implementing d
    */
   private isUsageLimitTermination(): boolean {
     try {
-      const events = getEventsBySession(this.sessionId);
-      if (events.length === 0) return false;
-      return isUsageLimitResult(events[events.length - 1]);
+      const lastEvent = lastTurnLevelEvent(getEventsBySession(this.sessionId));
+      return lastEvent !== undefined && isUsageLimitResult(lastEvent);
     } catch {
       // A DB read failure here must not block the clean-exit path — worst
       // case a usage-limit death goes unrecorded this once; handleCleanExit
@@ -1582,8 +1588,7 @@ The full task spec and all rules are in your system prompt. Begin implementing d
   private recordUsageLimitTermination(): void {
     insertPauseInterval(this.sessionId, 'usage_limit_deferred');
     let resultMessage: string | undefined;
-    const events = getEventsBySession(this.sessionId);
-    const lastEvent = events[events.length - 1];
+    const lastEvent = lastTurnLevelEvent(getEventsBySession(this.sessionId));
     if (lastEvent) {
       try {
         const parsed = JSON.parse(lastEvent.payload) as Record<string, unknown>;
