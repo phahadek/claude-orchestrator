@@ -13,6 +13,8 @@ const PAGES = {
   review: '👀 In Review',
   done: '✅ Done',
   backlog: '🔲 Backlog',
+  journal: '🗂️ Ready',
+  nojournal: '🗂️ Ready',
 };
 
 let server;
@@ -32,7 +34,10 @@ before(async () => {
       return;
     }
     res.setHeader('content-type', 'application/json');
-    res.end(JSON.stringify({ status: PAGES[id], guidance: GUIDANCE }));
+    const body = { status: PAGES[id], guidance: GUIDANCE };
+    if (id === 'journal') body.opsJournal = true;
+    if (id === 'nojournal') body.opsJournal = false;
+    res.end(JSON.stringify(body));
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   port = server.address().port;
@@ -40,7 +45,10 @@ before(async () => {
 
 after(() => server.close());
 
-function runHook(toolInput, { backendPort = port } = {}) {
+function runHook(
+  toolInput,
+  { backendPort = port, toolName = 'mcp__notion__notion-update-page' } = {},
+) {
   return new Promise((resolve) => {
     const child = spawn('node', [HOOK], {
       env: {
@@ -55,7 +63,7 @@ function runHook(toolInput, { backendPort = port } = {}) {
     child.on('close', (code) => resolve({ code, stderr }));
     child.stdin.end(
       JSON.stringify({
-        tool_name: 'mcp__notion__notion-update-page',
+        tool_name: toolName,
         tool_input: toolInput,
       }),
     );
@@ -70,6 +78,24 @@ describe('check-task-status.mjs notion-update-page', () => {
       assert.ok(stderr.includes(GUIDANCE));
     });
   }
+
+  it('allows a non-Backlog task with an ops journal row', async () => {
+    assert.equal((await runHook({ page_id: 'journal' })).code, 0);
+  });
+
+  it('blocks a non-Backlog task when opsJournal is false', async () => {
+    const { code, stderr } = await runHook({ page_id: 'nojournal' });
+    assert.equal(code, 2);
+    assert.ok(stderr.includes(GUIDANCE));
+  });
+
+  it('blocks notion-create-pages with a non-Backlog Status', async () => {
+    const { code } = await runHook(
+      { pages: [{ properties: { Status: '🗂️ Ready' } }] },
+      { toolName: 'mcp__notion__notion-create-pages' },
+    );
+    assert.equal(code, 2);
+  });
 
   it('allows a Backlog task', async () => {
     assert.equal((await runHook({ page_id: 'backlog' })).code, 0);
