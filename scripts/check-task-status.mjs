@@ -64,7 +64,12 @@ if (toolName.endsWith('notion-update-page')) {
   const pageId = args?.page_id ?? args?.pageId ?? args?.id;
   if (typeof pageId === 'string' && pageId.trim() !== '') {
     const info = await lookupTaskPage(pageId.trim());
-    if (info && typeof info.status === 'string' && info.status !== BACKLOG) {
+    if (
+      info &&
+      info.opsJournal !== true &&
+      typeof info.status === 'string' &&
+      info.status !== BACKLOG
+    ) {
       console.error(
         `Update blocked: page ${pageId} is a filed task at Status='${info.status}'. ` +
           (typeof info.guidance === 'string' && info.guidance

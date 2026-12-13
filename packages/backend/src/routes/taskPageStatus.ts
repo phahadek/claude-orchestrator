@@ -4,6 +4,8 @@ import { requireDeviceOrSessionRouteAuth } from '../auth/SessionRouteAuth';
 import { getAllProjects } from '../config';
 import { getTaskBackend } from '../tasks/TaskBackend';
 import { toCanonicalStatus } from '../tasks/statusCanonical';
+import { getEntry } from '../ops/opsJournal';
+import { normalizeTaskId, toExternalId } from '../tasks/taskId';
 import { asyncHandler } from './asyncHandler';
 
 const FILED_TASK_GUIDANCE =
@@ -40,6 +42,8 @@ export function createTaskPageStatusRouter(): Router {
           status: summary.status,
           canonicalStatus: toCanonicalStatus(summary.status),
           guidance: FILED_TASK_GUIDANCE,
+          opsJournal:
+            getEntry(toExternalId(normalizeTaskId(pageId))) !== undefined,
         });
         return;
       }
