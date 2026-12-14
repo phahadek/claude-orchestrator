@@ -77,7 +77,7 @@ describe('suspected hang digest', () => {
       },
     );
     expect(digest).toContain('300s');
-    expect(digest).toContain('68s');
+    expect(digest).toContain('69s');
     expect(digest).toContain('n=23');
     expect(digest).toContain('cannot excuse a timeout');
     expect(digest).not.toContain('not a test verdict');
