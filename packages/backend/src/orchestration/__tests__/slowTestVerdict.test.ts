@@ -169,13 +169,21 @@ describe('evaluateSlowTestVerdict', () => {
     ['peer', { concurrent: 1 }],
     ['foreign peer', { foreign: 1 }],
     ['oom', { oom: true }],
-    ['timeout', { reason: 'timeout' }],
     ['targeted', { kind: 'targeted' as const }],
   ])('flags nothing on a %s run', (_n, opts) => {
     addRun('r1', 's1', opts);
     sample(id('t'), 'r1', 9000);
     expect(evaluateSlowTestVerdict('r1', 's1', [], CFG)).toEqual({
       status: 'contended',
+      flagged: [],
+    });
+  });
+
+  it('reports an uncontended timeout as incomplete, not contended', () => {
+    addRun('r1', 's1', { reason: 'timeout' });
+    sample(id('t'), 'r1', 9000);
+    expect(evaluateSlowTestVerdict('r1', 's1', [], CFG)).toEqual({
+      status: 'incomplete',
       flagged: [],
     });
   });

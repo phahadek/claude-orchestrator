@@ -327,6 +327,10 @@ import {
   loadSlowTestConfig,
 } from '../orchestration/slowTestVerdict';
 import {
+  resolveSuspectedHang,
+  buildSuspectedHangMessage,
+} from '../orchestration/timeoutClassification';
+import {
   filterBaseAttributableFailuresForF2Gate,
   renderBaseAttributableFilterDigest,
   shouldMarkAwaitingDisposition,
@@ -8575,6 +8579,19 @@ export async function triggerTestRequestExecution(
     failureDurationMs =
       typeof hit?.durationMs === 'number' ? hit.durationMs : null;
   }
+  let hangMessage: string | undefined;
+  if (failureKind === 'timeout' && runId && inputs.ok) {
+    const hangRun = getTestRequestRunById(runId);
+    const facts = resolveSuspectedHang({
+      projectId: intent.projectId,
+      command: result.failedCommand,
+      durationMs: failureDurationMs,
+      limitSec: inputs.timeoutSec,
+      concurrentRunCount: hangRun?.concurrent_run_count,
+      foreignConcurrentRunCount: hangRun?.foreign_concurrent_run_count,
+    });
+    if (facts) hangMessage = buildSuspectedHangMessage(facts);
+  }
   const outcomesDigest =
     runId && runOutcomes
       ? buildTestResultDigestFromOutcomes(runOutcomes, {
@@ -8599,6 +8616,9 @@ export async function triggerTestRequestExecution(
                           failureKind === 'timeout'
                             ? inputs.timeoutSec
                             : inputs.maxRssMb,
+                        ...(hangMessage
+                          ? { suspectedHangMessage: hangMessage }
+                          : {}),
                       }
                     : {}),
                 },

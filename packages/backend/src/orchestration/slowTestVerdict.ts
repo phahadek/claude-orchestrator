@@ -22,7 +22,7 @@ interface SlowTestFlag {
 }
 
 export interface SlowTestVerdict {
-  status: 'clean' | 'contended' | 'disabled';
+  status: 'clean' | 'contended' | 'incomplete' | 'disabled';
   flagged: SlowTestFlag[];
 }
 
@@ -80,6 +80,15 @@ export function evaluateSlowTestVerdict(
   if (!(ceilingMs > 0)) return { status: 'disabled', flagged: [] };
   const run = getTestRequestRunById(runId);
   if (!run || !isCleanJudgeableRun(run)) {
+    if (
+      run &&
+      run.concurrent_run_count === 0 &&
+      (run.foreign_concurrent_run_count ?? 0) === 0 &&
+      run.failure_reason &&
+      NON_VERDICT_FAILURE_REASONS.has(run.failure_reason)
+    ) {
+      return { status: 'incomplete', flagged: [] };
+    }
     return { status: 'contended', flagged: [] };
   }
 

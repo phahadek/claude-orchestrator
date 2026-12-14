@@ -58,6 +58,11 @@ import {
 } from '../orchestration/gateEnv';
 import { runTestCommands } from '../session/test-runner';
 import {
+  resolveSuspectedHang,
+  buildSuspectedHangMessage,
+  parseRunCommandDurationMs,
+} from '../orchestration/timeoutClassification';
+import {
   readHeadOids,
   createGateScratchTree,
   resolveCombinedTree,
@@ -98,6 +103,8 @@ interface GateFailureDetail {
   isToolInfraFailure?: boolean;
   toolFailureReason?: string;
   isTimeoutInfraFailure?: boolean;
+  /** A timeout far beyond the project's own passing baseline — routed to the session via sessionMessage, not parked as infra. Mutually exclusive with isTimeoutInfraFailure. */
+  isSuspectedHang?: boolean;
   /** Analyze failure caused by infrastructure that outlasted the same-head re-run budget. */
   isTransientInfraFailure?: boolean;
   transientSignals?: string[];
@@ -408,6 +415,31 @@ export class PreReviewPipeline {
     };
   }
 
+  private suspectedHangMessage(
+    ctx: StageContext,
+    command: string | null | undefined,
+    durationMs: number | null,
+    limitSec: number,
+    run: TestRequestRunRow | undefined,
+  ): string | undefined {
+    try {
+      const facts = resolveSuspectedHang({
+        projectId: ctx.project.id,
+        command,
+        durationMs,
+        limitSec,
+        concurrentRunCount: run?.concurrent_run_count,
+        foreignConcurrentRunCount: run?.foreign_concurrent_run_count,
+      });
+      return facts ? buildSuspectedHangMessage(facts) : undefined;
+    } catch (err) {
+      logger.warn(
+        `[PreReviewPipeline] suspected-hang classification failed: ${err instanceof Error ? err.message : err}`,
+      );
+      return undefined;
+    }
+  }
+
   private buildVerifyStage(): GateStageDescriptor {
     return {
       id: 'verify',
@@ -434,6 +466,7 @@ export class PreReviewPipeline {
           isTimeoutInfraFailure?: boolean;
           isWorkerCrash?: boolean;
           crashMessage?: string;
+          hangMessage?: string;
           /** The persisted lane run to read per-test outcomes from; null on the direct runVerifyAsGate path. */
           runId: string | null;
           /** Only set on the direct runVerifyAsGate path, which has no persisted run row. */
@@ -460,6 +493,17 @@ export class PreReviewPipeline {
           },
         ): NormalizedVerifyOutcome => {
           const isWorkerCrash = run?.failure_reason === 'worker_crash';
+          const hangCommand = run?.failed_command ?? base.failedCommand;
+          const hangMessage =
+            run?.failure_reason === 'timeout'
+              ? this.suspectedHangMessage(
+                  ctx,
+                  hangCommand,
+                  parseRunCommandDurationMs(run.command_stats, hangCommand),
+                  config.test_timeout_sec,
+                  run,
+                )
+              : undefined;
           return {
             passed: base.passed,
             failedCommand: base.failedCommand,
@@ -467,8 +511,9 @@ export class PreReviewPipeline {
             isToolInfraFailure: base.isToolInfraFailure,
             toolFailureReason: base.toolFailureReason,
             isTimeoutInfraFailure:
-              run?.failure_reason === 'timeout' ||
+              (run?.failure_reason === 'timeout' && !hangMessage) ||
               run?.failure_reason === 'environment_failure',
+            hangMessage,
             isWorkerCrash,
             crashMessage:
               isWorkerCrash && run
@@ -621,6 +666,19 @@ export class PreReviewPipeline {
             runId: null,
             structuredResult: gateResult.structuredResult ?? null,
           };
+          if (gateResult.timedOutDurationMs !== undefined) {
+            const hang = this.suspectedHangMessage(
+              ctx,
+              gateResult.failedCommand,
+              gateResult.timedOutDurationMs,
+              config.test_timeout_sec,
+              undefined,
+            );
+            if (hang) {
+              outcome.hangMessage = hang;
+              outcome.isTimeoutInfraFailure = false;
+            }
+          }
         }
 
         if (outcome.isToolInfraFailure) {
@@ -637,6 +695,14 @@ export class PreReviewPipeline {
               ? `verify: test worker crashed running ${outcome.failedCommand}`
               : 'verify: test worker crashed',
             sessionMessage: outcome.crashMessage,
+          };
+        }
+        if (outcome.hangMessage) {
+          return {
+            failedCommand: outcome.failedCommand,
+            summary: `verify: ${outcome.failedCommand ?? 'the test command'} exceeded its time budget — likely a hang in this change`,
+            isSuspectedHang: true,
+            sessionMessage: outcome.hangMessage,
           };
         }
         if (outcome.isTimeoutInfraFailure) {
