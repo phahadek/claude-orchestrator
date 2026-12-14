@@ -240,6 +240,34 @@ describe('SessionControls — Kill action', () => {
   });
 });
 
+describe('SessionControls — Interrupt action', () => {
+  it('sends interrupt without a confirm dialog when running', () => {
+    const confirmSpy = vi.fn().mockReturnValue(true);
+    vi.stubGlobal('confirm', confirmSpy);
+    const send = vi.fn();
+    render(
+      <SessionControls session={makeSession()} {...defaultProps} send={send} />,
+    );
+    fireEvent.click(screen.getByText('Interrupt'));
+    expect(send).toHaveBeenCalledWith<[ClientMessage]>({
+      type: 'interrupt',
+      sessionId: 'sess-1',
+    });
+    expect(confirmSpy).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it('does not render Interrupt when the session is not running', () => {
+    render(
+      <SessionControls
+        session={makeSession({ status: 'idle' })}
+        {...defaultProps}
+      />,
+    );
+    expect(screen.queryByText('Interrupt')).toBeNull();
+  });
+});
+
 describe('SessionControls — End Session action', () => {
   it('sends end_session WS message when confirmed', () => {
     vi.stubGlobal('confirm', vi.fn().mockReturnValue(true));

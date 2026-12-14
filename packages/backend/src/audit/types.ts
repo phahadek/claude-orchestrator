@@ -22,6 +22,7 @@ type EventType =
   | 'autofix_banned_file_unstaged'
   | 'file_pollution_check_failed'
   | 'handle_clean_exit_entered'
+  | 'session_interrupted'
   | 'handle_clean_exit_session_marked_done'
   | 'handle_clean_exit_session_marked_idle'
   | 'task_orphan_reverted'

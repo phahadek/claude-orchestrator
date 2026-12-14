@@ -113,6 +113,12 @@ export interface ISessionRunner {
   sendMessage(message: string): boolean;
 
   /**
+   * Cancel the in-flight turn (sub-agents included) without ending the
+   * session. @returns true if the interrupt was handed to the transport.
+   */
+  interrupt(): boolean;
+
+  /**
    * Signal a clean session end (close stdin / end the input stream), then
    * verify the underlying process actually exits. If it does not exit
    * within a bounded grace period, escalates to `kill()` (whole process
