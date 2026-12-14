@@ -227,6 +227,24 @@ describe('PRReviewService.handleApprovedVerdict — PR no longer open', () => {
     );
   });
 
+  it('still attempts the auto-merge when armDepthHold is false', async () => {
+    vi.mocked(getPRByNumber).mockReturnValue({
+      state: 'open',
+    } as unknown as PullRequestRow);
+    const { svc, autoMerger } = makeSvc();
+
+    await svc.handleApprovedVerdict(
+      1,
+      'org/repo',
+      'task-123',
+      'project-1',
+      undefined,
+      { armDepthHold: false },
+    );
+
+    expect(autoMerger.attempt).toHaveBeenCalledWith(1, 'org/repo');
+  });
+
   it('keeps existing behaviour for an open PR', async () => {
     vi.mocked(getPRByNumber).mockReturnValue({
       state: 'open',

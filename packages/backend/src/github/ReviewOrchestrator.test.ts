@@ -1051,6 +1051,38 @@ describe('ReviewOrchestrator — depth review dispatch gating', () => {
 });
 
 describe('ReviewOrchestrator — depth review finding routing', () => {
+  it('three consecutive non-size depth failures on three different head SHAs never set depth_review_escalation', async () => {
+    const sm = makeMockSessionManager();
+    const rs = makeMockReviewService();
+    const runDepthReview = vi.fn().mockResolvedValue(
+      makeDepthResult({
+        verdict: 'fail',
+        dimensions: [{ name: 'Security', passed: false, notes: 'Bad.' }],
+        summary: 'Found a security defect.',
+        hasNonSizeFailure: true,
+      }),
+    );
+    const orch = new ReviewOrchestrator(rs, sm as any, true);
+    orch.setDepthReviewService(makeMockDepthReviewService(runDepthReview));
+
+    for (const sha of ['sha-1', 'sha-2', 'sha-3']) {
+      vi.mocked(getPRByNumber).mockReturnValue({
+        ...basePRRow,
+        head_sha: sha,
+      } as any);
+      await orch.runDepthReviewAfterPushApproval(baseJob, 'proj-1');
+    }
+
+    expect(runDepthReview).toHaveBeenCalledTimes(3);
+    expect(vi.mocked(sm.enqueueFeedback)).toHaveBeenCalledTimes(3);
+    expect(vi.mocked(setPauseReason)).not.toHaveBeenCalledWith(
+      1,
+      'owner/repo',
+      'depth_review_escalation',
+      expect.anything(),
+    );
+  });
+
   it('routes a security/concurrency/reliability/data-integrity finding to the implementing session (enqueueFeedback), not escalate — PR #1630 regression', async () => {
     vi.mocked(getPRByNumber).mockReturnValue(basePRRow as any);
     vi.mocked(getDepthReviewVerdict).mockReturnValue(undefined);
