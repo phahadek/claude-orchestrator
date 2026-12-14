@@ -164,7 +164,11 @@ instructions may still mention presenting choices — present them as text.
 Two more PreToolUse hooks withhold capabilities the same way: **`skill-invocation-gate.mjs`**
 denies any `Skill` call unless the operator's latest message invoked that slash command, and
 **`deploy-launch-gate.mjs`** denies any Bash command hitting `/api/deploy/launch` unless the
-operator invoked `/deploy`. Do the work directly, or tell the operator which skill or deploy fits.
+operator invoked `/deploy` or asked for a deploy in plain words. Do the work directly. When a gate
+refuses, say what is needed ("a deploy is needed", "this needs a grooming session") and stop; never
+tell the operator to run a skill or slash command. When the operator asks for a deploy in words, the
+session runs it. Before promising an unattended action, confirm you can perform it (hooks, gates,
+permissions) and raise any blocker while the operator is present.
 
 ---
 
