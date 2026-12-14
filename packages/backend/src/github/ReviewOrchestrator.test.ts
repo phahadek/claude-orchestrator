@@ -1051,6 +1051,46 @@ describe('ReviewOrchestrator — depth review dispatch gating', () => {
 });
 
 describe('ReviewOrchestrator — depth review finding routing', () => {
+  function failingDepth() {
+    return vi.fn().mockResolvedValue(
+      makeDepthResult({
+        verdict: 'fail',
+        dimensions: [{ name: 'Security', passed: false, notes: 'Bad.' }],
+        summary: 'Found a security defect.',
+        hasNonSizeFailure: true,
+      }),
+    );
+  }
+
+  it('discards a depth finding that finishes after the PR head moved on', async () => {
+    vi.mocked(getPRByNumber)
+      .mockReturnValueOnce({ ...basePRRow, head_sha: 'sha-old' } as any)
+      .mockReturnValue({ ...basePRRow, head_sha: 'sha-new' } as any);
+    vi.mocked(setPRReviewResult).mockClear();
+    const sm = makeMockSessionManager();
+    const orch = new ReviewOrchestrator(makeMockReviewService(), sm as any, true);
+    orch.setDepthReviewService(makeMockDepthReviewService(failingDepth()));
+
+    await orch.runDepthReviewAfterPushApproval(baseJob, 'proj-1');
+
+    expect(vi.mocked(setPRReviewResult)).not.toHaveBeenCalled();
+    expect(vi.mocked(sm.enqueueFeedback)).not.toHaveBeenCalled();
+  });
+
+  it('still routes the finding when persisting the needs_changes verdict throws', async () => {
+    vi.mocked(getPRByNumber).mockReturnValue(basePRRow as any);
+    vi.mocked(setPRReviewResult).mockImplementationOnce(() => {
+      throw new Error('disk full');
+    });
+    const sm = makeMockSessionManager();
+    const orch = new ReviewOrchestrator(makeMockReviewService(), sm as any, true);
+    orch.setDepthReviewService(makeMockDepthReviewService(failingDepth()));
+
+    await orch.runDepthReviewAfterPushApproval(baseJob, 'proj-1');
+
+    expect(vi.mocked(sm.enqueueFeedback)).toHaveBeenCalledOnce();
+  });
+
   it('three consecutive non-size depth failures on three different head SHAs never set depth_review_escalation', async () => {
     const sm = makeMockSessionManager();
     const rs = makeMockReviewService();

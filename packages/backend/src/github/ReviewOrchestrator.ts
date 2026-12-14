@@ -2126,8 +2126,25 @@ export class ReviewOrchestrator {
       logger.warn(
         `[ReviewOrchestrator] depth review for PR #${job.prNumber} (${job.repo}) found a non-size failure: ${result.summary}`,
       );
-      setPRReviewResult(job.prNumber, job.repo, JSON.stringify(verdictResult));
-      clearPauseReasonEntry(job.prNumber, job.repo, 'depth_review_pending');
+      const currentHead = getPRByNumber(job.prNumber, job.repo)?.head_sha;
+      if (headSha && currentHead && currentHead !== headSha) {
+        logger.info(
+          `[ReviewOrchestrator] depth review for PR #${job.prNumber} (${job.repo}) finished on stale head ${headSha.slice(0, 7)} (now ${currentHead.slice(0, 7)}) — discarding the finding; the new head gets its own review`,
+        );
+        return;
+      }
+      try {
+        setPRReviewResult(
+          job.prNumber,
+          job.repo,
+          JSON.stringify(verdictResult),
+        );
+        clearPauseReasonEntry(job.prNumber, job.repo, 'depth_review_pending');
+      } catch (e) {
+        logger.warn(
+          `[ReviewOrchestrator] failed to persist depth needs_changes verdict for PR #${job.prNumber} (${job.repo}) — continuing to route/escalate: ${e}`,
+        );
+      }
 
       let floorMatches: BaselineEscalationMatch[] = [];
       try {
