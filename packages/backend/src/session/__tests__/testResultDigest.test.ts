@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   appendAwaitingDispositionInstruction,
+  appendSlowTestNotice,
   buildTestResultDigest,
   buildTestResultDigestFromOutcomes,
 } from '../testResultDigest';
@@ -67,12 +68,47 @@ describe('buildTestResultDigestFromOutcomes timeout/oom', () => {
     expect(d).not.toContain('exited non-zero');
   });
 
+  it('replaces the time-budget headline with the suspected-hang message', () => {
+    const d = buildTestResultDigestFromOutcomes(outcomes(0, false), {
+      runFailure: {
+        ...runFailure,
+        kind: 'timeout',
+        durationMs: 300_136,
+        limit: 300,
+        suspectedHangMessage:
+          '**Likely hang:** killed after 300s, p90 69s (n=23). A test.override cannot excuse a timeout.',
+      },
+    });
+    expect(d).toContain('Likely hang');
+    expect(d).toContain('n=23');
+    expect(d).toContain('cannot excuse a timeout');
+    expect(d).not.toContain('not a test verdict');
+  });
+
   it('states the OOM kill against test_max_rss_mb', () => {
     const d = buildTestResultDigestFromOutcomes(outcomes(0, false), {
       runFailure: { ...runFailure, kind: 'oom', durationMs: 5000, limit: 2048 },
     });
     expect(d).toContain('OOM-killed');
     expect(d).toContain('test_max_rss_mb of 2048 MB');
+  });
+});
+
+describe('appendSlowTestNotice', () => {
+  it('says the run did not complete instead of contended for an incomplete verdict', () => {
+    const d = appendSlowTestNotice(
+      'digest',
+      { status: 'incomplete', flagged: [] },
+      60,
+    );
+    expect(d).toContain('Slow-test check skipped (run did not complete)');
+    expect(d).not.toContain('contended run');
+  });
+
+  it('still says contended for a contended verdict', () => {
+    expect(
+      appendSlowTestNotice('digest', { status: 'contended', flagged: [] }, 60),
+    ).toContain('(contended run)');
   });
 });
 
