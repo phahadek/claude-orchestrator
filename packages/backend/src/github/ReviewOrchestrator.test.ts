@@ -1512,7 +1512,7 @@ describe('ReviewOrchestrator — depth review verdict persistence', () => {
     );
   });
 
-  it('does not touch pull_requests.review_result (setPRReviewResult) on a depth-review completion', async () => {
+  it('overwrites review_result with a depth-sourced needs_changes on a non-size depth failure', async () => {
     vi.mocked(getPRByNumber).mockReturnValue(basePRRow as any);
 
     const sm = makeMockSessionManager();
@@ -1538,7 +1538,10 @@ describe('ReviewOrchestrator — depth review verdict persistence', () => {
     sm.emit('pr_opened', baseJob);
     await new Promise((r) => setTimeout(r, 40));
 
-    expect(vi.mocked(setPRReviewResult)).not.toHaveBeenCalled();
+    expect(vi.mocked(setPRReviewResult)).toHaveBeenCalledTimes(1);
+    expect(
+      JSON.parse(vi.mocked(setPRReviewResult).mock.calls[0][2] as string),
+    ).toMatchObject({ verdict: 'needs_changes', source: 'depth' });
   });
 
   it('fails open on a depth-verdict storage error — routing to the session still occurs', async () => {
