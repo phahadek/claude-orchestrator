@@ -30,8 +30,11 @@ const mockGetFailingTestIdsForRun = vi.fn().mockReturnValue([]);
 const mockGetUnexcusedFailingTestIdsForRun = vi.fn().mockReturnValue([]);
 const mockInsertExcusedVerifyCoverageRun = vi.fn();
 const mockGetSetting = vi.fn().mockReturnValue(null);
+const mockGetPassingCommandDurationBaseline = vi.fn().mockReturnValue(null);
 
 vi.mock('../../db/queries', () => ({
+  getPassingCommandDurationBaseline: (...args: unknown[]) =>
+    mockGetPassingCommandDurationBaseline(...args),
   getSetting: (...args: unknown[]) => mockGetSetting(...args),
   getPRByNumber: (...args: unknown[]) => mockGetPRByNumber(...args),
   getSession: (...args: unknown[]) => mockGetSession(...args),
@@ -311,6 +314,7 @@ function makeSessionManager() {
 beforeEach(() => {
   vi.clearAllMocks();
   mockGetSetting.mockReturnValue(null);
+  mockGetPassingCommandDurationBaseline.mockReturnValue(null);
   __resetAnalyzeSemaphoreForTest();
   mockGetPRByNumber.mockReturnValue(makePRRow());
   mockGetSession.mockReturnValue(makeSessionRow());
@@ -1758,6 +1762,139 @@ describe('PreReviewPipeline — verify gate', () => {
     expect(mockRenderBaseAttributableFilterDigest).toHaveBeenCalled();
     expect(mockRenderBaseAttributableFilterDigest.mock.calls[0][3]).toBe(
       'run-enqueued',
+    );
+  });
+});
+
+describe('PreReviewPipeline — verify gate suspected-hang classification', () => {
+  const OUT = 'vitest running...\n';
+  const STATS = JSON.stringify([{ command: 'npm test', durationMs: 300136 }]);
+
+  beforeEach(() => {
+    mockLoadOrchestratorConfig.mockReturnValue({
+      verify: ['npm test'],
+      autofix: [],
+      analyze: [],
+      test: [],
+      test_timeout_sec: 300,
+      test_max_rss_mb: 0,
+      test_fail_fast: true,
+      analyze_timeout_sec: 300,
+      analyze_max_rss_mb: 0,
+      analyze_fail_fast: true,
+      ci_check_name: [],
+      allowed_tools: [],
+      bash_rules: [],
+      bootstrap_script: '',
+      test_crash_signatures: ['node down'],
+    });
+    mockLaneResult({
+      passed: false,
+      output: OUT,
+      failedCommand: 'npm test',
+      timedOut: true,
+    });
+  });
+
+  function timeoutRun(extra: Record<string, unknown> = {}) {
+    mockGetTestRequestRunById.mockReturnValue({
+      id: 'run-enqueued',
+      failure_reason: 'timeout',
+      failed_command: 'npm test',
+      command_stats: STATS,
+      concurrent_run_count: 0,
+      foreign_concurrent_run_count: 0,
+      output: OUT,
+      structured_result: null,
+      ...extra,
+    });
+  }
+
+  it('routes a timeout at >= 3x the passing p90 to the session, not gate_timeout_infra_failure', async () => {
+    mockGetPassingCommandDurationBaseline.mockReturnValue({
+      n: 23,
+      p90Ms: 68664,
+    });
+    timeoutRun();
+    const sm = makeSessionManager();
+    const pipeline = new PreReviewPipeline(sm);
+
+    const result = await pipeline.run(makeJob(), makeProject());
+
+    expect(result.passed).toBe(false);
+    expect(mockSetPauseReason).not.toHaveBeenCalledWith(
+      PR_NUMBER,
+      REPO,
+      'gate_timeout_infra_failure',
+      expect.anything(),
+    );
+    expect(sm.sendOrResume).toHaveBeenCalledTimes(1);
+    const [, message] = vi.mocked(sm.sendOrResume).mock.calls[0];
+    expect(message).toContain('npm test');
+    expect(message).toContain('300s');
+    expect(message).toContain('n=23');
+    expect(message).toContain('cannot excuse a timeout');
+    expect(message).not.toContain(OUT);
+  });
+
+  it('keeps gate_timeout_infra_failure when there is no baseline', async () => {
+    timeoutRun();
+    const sm = makeSessionManager();
+    const pipeline = new PreReviewPipeline(sm);
+
+    await pipeline.run(makeJob(), makeProject());
+
+    expect(mockSetPauseReason).toHaveBeenCalledWith(
+      PR_NUMBER,
+      REPO,
+      'gate_timeout_infra_failure',
+      expect.anything(),
+    );
+    expect(sm.sendOrResume).not.toHaveBeenCalled();
+  });
+
+  it('keeps gate_timeout_infra_failure when the kill is under 3x the p90', async () => {
+    mockGetPassingCommandDurationBaseline.mockReturnValue({
+      n: 23,
+      p90Ms: 150000,
+    });
+    timeoutRun();
+    const sm = makeSessionManager();
+    const pipeline = new PreReviewPipeline(sm);
+
+    await pipeline.run(makeJob(), makeProject());
+
+    expect(mockSetPauseReason).toHaveBeenCalledWith(
+      PR_NUMBER,
+      REPO,
+      'gate_timeout_infra_failure',
+      expect.anything(),
+    );
+    expect(sm.sendOrResume).not.toHaveBeenCalled();
+  });
+
+  it('keeps a crash-signature timeout as worker_crash, not a suspected hang', async () => {
+    mockGetPassingCommandDurationBaseline.mockReturnValue({
+      n: 23,
+      p90Ms: 68664,
+    });
+    timeoutRun({
+      failure_reason: 'worker_crash',
+      output: 'node down: Not properly terminated',
+    });
+    const sm = makeSessionManager();
+    const pipeline = new PreReviewPipeline(sm);
+
+    await pipeline.run(makeJob(), makeProject());
+
+    expect(sm.sendOrResume).toHaveBeenCalledTimes(1);
+    const [, message] = vi.mocked(sm.sendOrResume).mock.calls[0];
+    expect(message).not.toContain('Likely hang');
+    expect(mockSetPauseReason).not.toHaveBeenCalledWith(
+      PR_NUMBER,
+      REPO,
+      'gate_timeout_infra_failure',
+      expect.anything(),
     );
   });
 });
