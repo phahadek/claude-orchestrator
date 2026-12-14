@@ -209,6 +209,8 @@ export interface PRReviewResult {
   prNumber: number;
   repo: string;
   verdict: 'approved' | 'needs_changes' | 'incomplete' | 'error';
+  /** Which review pass produced the verdict; absent means 'conformance'. */
+  source?: 'conformance' | 'depth';
   dimensions?: ReviewDimension[];
   summary: string;
   reviewedAt: string;
@@ -1192,6 +1194,7 @@ ${REVIEW_JSON_SCHEMA_BLOCK}`;
     taskId: string | null,
     projectId?: string,
     manualItemsForHuman?: string[],
+    opts?: { armDepthHold?: boolean },
   ): Promise<boolean> {
     let draftTransitioned = false;
     const resolvedProjectId = projectId || this.defaultProjectId;
@@ -1301,7 +1304,7 @@ ${REVIEW_JSON_SCHEMA_BLOCK}`;
           ? JSON.stringify(manualItemsForHuman)
           : undefined,
       );
-    } else if (this.depthReviewService) {
+    } else if (this.depthReviewService && opts?.armDepthHold !== false) {
       // Hold auto-merge while the depth review pass is in flight, so a depth
       // finding can gate the merge instead of only annotating an
       // already-merged PR. Gated on depthReviewService being configured — a

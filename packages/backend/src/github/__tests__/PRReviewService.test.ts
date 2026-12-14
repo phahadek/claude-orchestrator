@@ -205,6 +205,28 @@ describe('PRReviewService.handleApprovedVerdict — PR no longer open', () => {
     },
   );
 
+  it('does not arm depth_review_pending when armDepthHold is false', async () => {
+    vi.mocked(getPRByNumber).mockReturnValue({
+      state: 'open',
+    } as unknown as PullRequestRow);
+    const { svc } = makeSvc();
+
+    await svc.handleApprovedVerdict(
+      1,
+      'org/repo',
+      'task-123',
+      'project-1',
+      undefined,
+      { armDepthHold: false },
+    );
+
+    expect(setPauseReason).not.toHaveBeenCalledWith(
+      1,
+      'org/repo',
+      'depth_review_pending',
+    );
+  });
+
   it('keeps existing behaviour for an open PR', async () => {
     vi.mocked(getPRByNumber).mockReturnValue({
       state: 'open',

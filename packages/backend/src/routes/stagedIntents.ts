@@ -258,7 +258,12 @@ import {
   bashCapabilityConfersPrivilegeEscalation,
   bashCapabilityConfersNetworkMutation,
 } from '../session/orchestrator-config';
-import { runtimeSettings, getProjectById } from '../config';
+import {
+  runtimeSettings,
+  getProjectById,
+  getProjectByGithubRepo,
+} from '../config';
+import type { ReviewOrchestrator } from '../github/ReviewOrchestrator';
 import '../projects/ProjectService';
 import { getDataDir } from '../config/dataDir';
 import { typedGetSetting } from '../config/settings';
@@ -11570,6 +11575,7 @@ export function createStagedIntentsRouter(
   planningOrchestrator?: PlanningOrchestrator,
   sessionManager?: SessionManager,
   prReviewService?: PRReviewService,
+  reviewOrchestrator?: ReviewOrchestrator,
 ): Router {
   const router = Router();
   stagedIntentSessionManager = sessionManager;
@@ -12645,12 +12651,36 @@ export function createStagedIntentsRouter(
           committedIntent,
           'approved',
         );
+        const depthSourced = priorResult?.source === 'depth';
         await prReviewService?.handleApprovedVerdict(
           payload.prNumber,
           payload.repo,
           payload.taskId,
           intent.projectId,
+          undefined,
+          depthSourced ? { armDepthHold: false } : undefined,
         );
+        if (!depthSourced && reviewOrchestrator) {
+          const project = getProjectByGithubRepo(payload.repo);
+          const session = pr.session_id ? getSession(pr.session_id) : undefined;
+          void reviewOrchestrator
+            .runDepthReviewAfterPushApproval(
+              {
+                prNumber: payload.prNumber,
+                repo: payload.repo,
+                taskId: pr.task_id ?? '',
+                taskUrl: session?.task_url ?? '',
+                contextUrl: project?.contextUrl ?? '',
+                headSha: pr.head_sha,
+              },
+              intent.projectId,
+            )
+            .catch((err) =>
+              logger.warn(
+                `[stagedIntents] post-dispute depth review failed for PR #${payload.prNumber}: ${err}`,
+              ),
+            );
+        }
         res.json(committedIntent);
         return;
       }

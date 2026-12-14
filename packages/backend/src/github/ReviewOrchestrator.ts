@@ -23,7 +23,6 @@ import {
   getAllPendingReviewSyncs,
   getLatestTestRequestRun,
   upsertDepthReviewVerdict,
-  getDepthReviewVerdict,
   hasAnalyzeResultForSha,
   upsertAnalyzeResult,
   getAnalyzeResult,
@@ -114,11 +113,6 @@ const STALL_CHECK_INTERVAL_MS = 5 * 60 * 1000; // check every 5 minutes
 // Backstop ceiling on the depth-review dispatch, above DepthReviewService's
 // own 15-minute internal timeout — see runDepthReviewWithCeiling().
 const DEPTH_REVIEW_DISPATCH_CEILING_MS = 20 * 60 * 1000; // 20 minutes
-// Bounds how many times a non-size depth finding can be routed to the
-// implementing session on an unchanged head SHA (see dispatchDepthReview's
-// routeCount tracking) — beyond this, a session that isn't fixing it
-// escalates instead of cycling forever.
-const MAX_DEPTH_REVIEW_ROUTE_ATTEMPTS = 2;
 
 // Floor-only: the baseline floor is the sole escalation cause — a merge-only
 // sign-off hold that must not halt feedback routing or depth review.
@@ -1993,9 +1987,9 @@ export class ReviewOrchestrator {
    * on a human. Operator escalation (setPauseReason + review_escalated, same
    * channel the conformance pass's review_rules_escalation uses) is reserved
    * for the baseline-floor categories the design locks (CI/workflow config,
-   * migrations, auth, secrets), for a PR with no linked session to route to,
-   * and for a finding that has been routed MAX_DEPTH_REVIEW_ROUTE_ATTEMPTS
-   * times on an unchanged head SHA without a fix landing. A floor finding on
+   * migrations, auth, secrets) and for a PR with no linked session to route
+   * to. A non-size finding is written as a regular needs_changes verdict
+   * (source 'depth'), so dispute and max_review_iterations apply. A floor finding on
    * a PR that does have a session both escalates AND routes — the operator
    * is informed and the session still gets the text. DepthReviewService
    * itself fails open (returns null on any error/timeout), so a null result
@@ -2081,12 +2075,6 @@ export class ReviewOrchestrator {
     }
 
     const headSha = prRow?.head_sha ?? null;
-    const priorVerdict = getDepthReviewVerdict(job.prNumber, job.repo);
-    const priorRouteCount =
-      priorVerdict?.head_sha && priorVerdict.head_sha === headSha
-        ? (priorVerdict.route_count ?? 0)
-        : 0;
-    const routeCount = result.hasNonSizeFailure ? priorRouteCount + 1 : 0;
 
     // Persist the verdict and record its audit event — a storage failure
     // here must not block the merge path (same fail-open shape as dispatch
@@ -2101,7 +2089,7 @@ export class ReviewOrchestrator {
         dimensions: JSON.stringify(result.dimensions),
         summary: result.summary,
         depth_session_id: result.sessionId,
-        route_count: routeCount,
+        route_count: 0,
       });
       recordEvent({
         event_type: 'depth_review_completed',
@@ -2122,16 +2110,24 @@ export class ReviewOrchestrator {
     }
 
     if (result.hasNonSizeFailure) {
-      const failing = result.dimensions.filter(
-        (d) => !d.passed && d.name !== DEPTH_SIZE_DIMENSION_NAME,
+      const verdictResult: PRReviewResult = {
+        prNumber: job.prNumber,
+        repo: job.repo,
+        verdict: 'needs_changes',
+        source: 'depth',
+        dimensions: result.dimensions,
+        summary: result.summary,
+        reviewedAt: new Date().toISOString(),
+      };
+      const message = formatReviewFeedback(
+        verdictResult,
+        prRow?.review_iteration ?? 0,
       );
-      const message = [
-        `Depth review for PR #${job.prNumber} found a defect beyond spec-conformance:`,
-        result.summary,
-        '',
-        ...failing.map((d) => `- **${d.name}**: ${d.notes}`),
-      ].join('\n');
-      logger.warn(`[ReviewOrchestrator] ${message}`);
+      logger.warn(
+        `[ReviewOrchestrator] depth review for PR #${job.prNumber} (${job.repo}) found a non-size failure: ${result.summary}`,
+      );
+      setPRReviewResult(job.prNumber, job.repo, JSON.stringify(verdictResult));
+      clearPauseReasonEntry(job.prNumber, job.repo, 'depth_review_pending');
 
       let floorMatches: BaselineEscalationMatch[] = [];
       try {
@@ -2142,21 +2138,14 @@ export class ReviewOrchestrator {
           `[ReviewOrchestrator] failed to re-fetch diff for PR #${job.prNumber} (${job.repo}) to check the baseline escalation floor — treating as no floor match: ${e}`,
         );
       }
-      const boundExceeded = routeCount > MAX_DEPTH_REVIEW_ROUTE_ATTEMPTS;
       const noSession = !prRow?.session_id;
-      const mustEscalate =
-        floorMatches.length > 0 || boundExceeded || noSession;
+      const mustEscalate = floorMatches.length > 0 || noSession;
 
       if (mustEscalate) {
         const detailParts: string[] = [];
         if (floorMatches.length > 0) {
           const categories = [...new Set(floorMatches.map((m) => m.category))];
           detailParts.push(`baseline floor: ${categories.join(', ')}`);
-        }
-        if (boundExceeded) {
-          detailParts.push(
-            `re-routed ${routeCount} times on unchanged head SHA without a fix`,
-          );
         }
         if (noSession) {
           detailParts.push('no linked session — routing was impossible');
@@ -2188,11 +2177,8 @@ export class ReviewOrchestrator {
         );
       }
 
-      // Both exit paths leave the PR paused: escalation is on
-      // depth_review_escalation (set above); a plain route keeps the
-      // depth_review_pending hold already in place — do not clear it or
-      // re-drive the merge, or an unfixed defect could merge before the
-      // session's next push re-triggers conformance + depth review.
+      // The needs_changes verdict written above blocks the merge; do not
+      // re-drive it here.
       return;
     }
 
