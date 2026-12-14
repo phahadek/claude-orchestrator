@@ -1068,7 +1068,11 @@ describe('ReviewOrchestrator — depth review finding routing', () => {
       .mockReturnValue({ ...basePRRow, head_sha: 'sha-new' } as any);
     vi.mocked(setPRReviewResult).mockClear();
     const sm = makeMockSessionManager();
-    const orch = new ReviewOrchestrator(makeMockReviewService(), sm as any, true);
+    const orch = new ReviewOrchestrator(
+      makeMockReviewService(),
+      sm as any,
+      true,
+    );
     orch.setDepthReviewService(makeMockDepthReviewService(failingDepth()));
 
     await orch.runDepthReviewAfterPushApproval(baseJob, 'proj-1');
@@ -1083,7 +1087,11 @@ describe('ReviewOrchestrator — depth review finding routing', () => {
       throw new Error('disk full');
     });
     const sm = makeMockSessionManager();
-    const orch = new ReviewOrchestrator(makeMockReviewService(), sm as any, true);
+    const orch = new ReviewOrchestrator(
+      makeMockReviewService(),
+      sm as any,
+      true,
+    );
     orch.setDepthReviewService(makeMockDepthReviewService(failingDepth()));
 
     await orch.runDepthReviewAfterPushApproval(baseJob, 'proj-1');
