@@ -17529,3 +17529,49 @@ export function getPriorOpsSessionsForTask(
   }
   return out;
 }
+
+const MIN_BASELINE_SAMPLES = 5;
+
+/**
+ * p90 of a command's durationMs across the project's most recent passing
+ * full runs. Null when fewer than 5 such runs carry a sample for the command.
+ */
+export function getPassingCommandDurationBaseline(
+  projectId: string,
+  command: string,
+  opts: { limit?: number } = {},
+): { n: number; p90Ms: number } | null {
+  const rows = db
+    .prepare<{ project_id: string; limit: number }>(
+      `SELECT command_stats FROM test_request_runs
+       WHERE project_id = @project_id AND state = 'passed' AND run_kind = 'full'
+         AND command_stats IS NOT NULL
+       ORDER BY COALESCE(finished_at, started_at, requested_at) DESC, rowid DESC
+       LIMIT @limit`,
+    )
+    .all({ project_id: projectId, limit: opts.limit ?? 20 }) as {
+    command_stats: string | null;
+  }[];
+  const durations: number[] = [];
+  for (const row of rows) {
+    if (!row.command_stats) continue;
+    try {
+      const stats = JSON.parse(row.command_stats) as unknown;
+      if (!Array.isArray(stats)) continue;
+      const hit = stats.find(
+        (s: { command?: unknown; durationMs?: unknown }) =>
+          s?.command === command && typeof s.durationMs === 'number',
+      ) as { durationMs: number } | undefined;
+      if (hit) durations.push(hit.durationMs);
+    } catch {
+      continue;
+    }
+  }
+  if (durations.length < MIN_BASELINE_SAMPLES) return null;
+  durations.sort((a, b) => a - b);
+  const idx = Math.min(
+    durations.length - 1,
+    Math.ceil(0.9 * durations.length) - 1,
+  );
+  return { n: durations.length, p90Ms: durations[idx] };
+}

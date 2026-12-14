@@ -29,6 +29,8 @@ export interface VerifyResult {
   isTimeoutInfraFailure?: boolean;
   /** True when a timed-out command's output matched a declared test_crash_signatures entry — a worker crash the run stalled behind, not a hung host process. Mutually exclusive with isTimeoutInfraFailure. */
   isWorkerCrash?: boolean;
+  /** Wall-clock ms the failed command ran, set only when it timed out without a crash signature — input to the suspected-hang classification. */
+  timedOutDurationMs?: number;
   /** Present only when isWorkerCrash — the size-capped matched-lines/node-id message (see workerCrashDetection.ts), never raw/tail output. */
   crashMessage?: string;
   /**
@@ -113,6 +115,7 @@ export async function runVerifyAsGate(
   const runId = randomUUID();
 
   for (const cmd of commands) {
+    const cmdStart = Date.now();
     const { exitCode, output, timedOut } = await runCommandWithTimeout(
       cmd,
       worktreePath,
@@ -152,7 +155,10 @@ export async function runVerifyAsGate(
               crashMessage: buildWorkerCrashMessage(crashMatch),
             }
           : timedOut
-            ? { isTimeoutInfraFailure: true }
+            ? {
+                isTimeoutInfraFailure: true,
+                timedOutDurationMs: Date.now() - cmdStart,
+              }
             : matchesEnvironmentFailureSignature(
                   output,
                   options.environmentSignatures ?? [],

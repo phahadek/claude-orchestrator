@@ -18,6 +18,8 @@ export interface TestResultDigestOptions {
     durationMs?: number | null;
     /** test_timeout_sec (seconds) for timeout, test_max_rss_mb for oom. */
     limit?: number;
+    /** Set when a timeout classifies as a suspected hang (see timeoutClassification.ts); replaces the time-budget headline. */
+    suspectedHangMessage?: string;
   };
   /** When set, failing tests render as unattributed (indicator lines / grouped) with `knownCount` collapsed. */
   unattributed?: { view: UnattributedView; knownCount: number };
@@ -144,7 +146,7 @@ export function appendAwaitingDispositionInstruction(
 export function appendSlowTestNotice(
   digest: string,
   verdict: {
-    status: 'clean' | 'contended' | 'disabled';
+    status: 'clean' | 'contended' | 'incomplete' | 'disabled';
     flagged: { testId: string; addedMs: number }[];
   },
   ceilingSec: number,
@@ -153,10 +155,12 @@ export function appendSlowTestNotice(
   const lines =
     verdict.status === 'contended'
       ? ['Slow-test check skipped (contended run).']
-      : verdict.flagged.map(
-          (f) =>
-            `Slow test: \`${f.testId}\` added ${(f.addedMs / 1000).toFixed(1)}s (ceiling ${ceilingSec}s)`,
-        );
+      : verdict.status === 'incomplete'
+        ? ['Slow-test check skipped (run did not complete).']
+        : verdict.flagged.map(
+            (f) =>
+              `Slow test: \`${f.testId}\` added ${(f.addedMs / 1000).toFixed(1)}s (ceiling ${ceilingSec}s)`,
+          );
   return lines.length > 0 ? `${digest}\n\n${lines.join('\n')}` : digest;
 }
 
@@ -235,11 +239,13 @@ export function buildTestResultDigestFromOutcomes(
         ? `${Math.round(rf.durationMs / 1000)}s`
         : 'unknown duration';
     const headline =
-      rf.kind === 'timeout'
-        ? `**Test run timed out:** \`${cmd}\` was killed after ${secs} against the project's test_timeout_sec of ${rf.limit ?? 'unknown'}s. This is a lane time-budget failure, not a test verdict; any report rows are partial.`
-        : rf.kind === 'oom'
-          ? `**Test run was OOM-killed:** \`${cmd}\` exceeded the project's test_max_rss_mb of ${rf.limit ?? 'unknown'} MB after ${secs}. This is a memory-budget failure, not a test verdict; any report rows are partial.`
-          : `**Failure outside the structured report:** \`${cmd}\` exited non-zero.`;
+      rf.kind === 'timeout' && rf.suspectedHangMessage
+        ? rf.suspectedHangMessage
+        : rf.kind === 'timeout'
+          ? `**Test run timed out:** \`${cmd}\` was killed after ${secs} against the project's test_timeout_sec of ${rf.limit ?? 'unknown'}s. This is a lane time-budget failure, not a test verdict; any report rows are partial.`
+          : rf.kind === 'oom'
+            ? `**Test run was OOM-killed:** \`${cmd}\` exceeded the project's test_max_rss_mb of ${rf.limit ?? 'unknown'} MB after ${secs}. This is a memory-budget failure, not a test verdict; any report rows are partial.`
+            : `**Failure outside the structured report:** \`${cmd}\` exited non-zero.`;
     lines.push('', headline, '', '```', opts.runFailure.outputTail, '```');
   }
   return lines.join('\n');
