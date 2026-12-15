@@ -69,6 +69,9 @@ describe('deploy-launch-gate', () => {
       "don't deploy yet",
       'do not deploy yet',
       'why did the deploy fail?',
+      "Watch the deploy but don't run it yet",
+      'the deploy is ready, do not launch it',
+      'deploy is blocked, never trigger it',
       'fix the bug in the parser',
     ]) {
       assert.equal(run([user(text)], LAUNCH).status, 2, text);

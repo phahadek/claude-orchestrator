@@ -15,7 +15,7 @@ import { readFileSync } from 'node:fs';
 const REASON =
   'Deploys are launched by the operator. Say that a deploy is needed and what it unblocks, then stop. Never ask the operator to run /deploy or any other skill.';
 const NEGATED =
-  /\b(don'?t|do not|never|no need to|not)\s+(yet\s+)?(\w+\s+){0,2}?deploy/i;
+  /\b(don'?t|do not|never|no need to|not|without|hold off)\b(\s+[\w']+){0,3}\s+(deploy|run|launch|start|trigger)/i;
 const IMPERATIVE = [
   /^\W*(please\s+)?(deploy|(run|launch|start|trigger)\s+(the\s+|a\s+)?deploy)\b/i,
   /\b(run|launch|start|trigger)\s+it\b/i,
