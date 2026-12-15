@@ -161,6 +161,7 @@ import {
   resetReadinessRetryCount,
   getTestRequestRunOutput,
   matchFailingTestIdsForOverride,
+  getFailingTestIdsForRun,
 } from '../db/queries';
 import type { OpsReconciliationAssertion } from '../db/types';
 import { DependencyResolver } from '../notion/DependencyResolver';
@@ -3720,6 +3721,12 @@ function validateTestRequestPayload(
   }
 }
 
+const WHOLE_RUN_FAILURE_REASONS: ReadonlySet<string> = new Set([
+  'timeout',
+  'oom_killed',
+  'worker_crash',
+]);
+
 class TestOverrideValidationError extends Error {
   constructor(reason: string) {
     super(`[stagedIntents] test.override rejected: ${reason}`);
@@ -3782,6 +3789,31 @@ function validateTestOverridePayload(
   ) {
     throw new TestOverrideValidationError(
       "payload.taskId must be the filing session's own task",
+    );
+  }
+  const wholeRunFailures = e.targetedRunIds.map((runId) => {
+    const run = getTestRequestRunById(runId);
+    return {
+      runId,
+      reason: run?.failure_reason ?? null,
+      hasFailingRows: run ? getFailingTestIdsForRun(runId).length > 0 : true,
+    };
+  });
+  if (
+    wholeRunFailures.every(
+      (r) =>
+        !r.hasFailingRows &&
+        r.reason !== null &&
+        WHOLE_RUN_FAILURE_REASONS.has(r.reason),
+    )
+  ) {
+    throw new TestOverrideValidationError(
+      `every run in evidence.targetedRunIds ended without a per-test verdict (${wholeRunFailures
+        .map((r) => `${r.runId}: failure_reason=${r.reason}`)
+        .join(', ')}). ` +
+        'A whole-run timeout, OOM or worker crash leaves no failing test rows, so no override can excuse it ' +
+        'and the PR gate will still require a passing run. Find and fix the test that does not finish ' +
+        '(or the crash), then request a new run.',
     );
   }
   const { matched, example } = matchFailingTestIdsForOverride(
@@ -12747,6 +12779,36 @@ export function createStagedIntentsRouter(
                 `[stagedIntents] ops-pr-intent-approved feedback failed for session ${intent.sessionId?.slice(0, 8)}: ${err}`,
               );
             });
+        }
+        if (intent.kind === 'test.override') {
+          const overridePayload = intent.payload as TestOverridePayload;
+          recordEvent({
+            event_type: 'test_override_committed',
+            actor_type: 'human',
+            actor_id: null,
+            project_id: intent.projectId,
+            task_id: overridePayload.taskId,
+            payload: {
+              intentId: intent.id,
+              taskId: overridePayload.taskId,
+              testIds: overridePayload.testIds,
+            },
+          });
+          if (intent.sessionId) {
+            sessionManager
+              ?.enqueueFeedback(
+                intent.sessionId,
+                'test-override-committed',
+                `Your test.override ${intent.id} was approved. It excuses only these per-test failures: ${overridePayload.testIds.join(', ')}. ` +
+                  "The PR gate still requires the current tree's full run either to pass, or to fail only on excused tests; " +
+                  'a run with no per-test failures (a whole-run timeout, OOM or crash) can only satisfy the gate by passing.',
+              )
+              .catch((err) => {
+                logger.error(
+                  `[stagedIntents] test-override-committed feedback failed for session ${intent.sessionId?.slice(0, 8)}: ${err}`,
+                );
+              });
+          }
         }
         res.json(committedIntent);
         return;

@@ -431,3 +431,12 @@ describe('buildOrchestratorClaudeMd — taskBackend wording', () => {
     });
   });
 });
+
+describe('buildOrchestratorClaudeMd — Path 3 override scope', () => {
+  it('says an override never covers a whole-run timeout, OOM or worker crash', () => {
+    const output = buildOrchestratorClaudeMd(baseParams);
+    expect(output).toContain(
+      'An override excuses only the named per-test failures, never a whole-run timeout, OOM or worker crash',
+    );
+  });
+});

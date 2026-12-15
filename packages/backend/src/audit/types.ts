@@ -124,6 +124,7 @@ type EventType =
   | 'capability_revoked'
   | 'capability_request_disposition'
   | 'capability_request_refused'
+  | 'test_override_committed'
   | 'review_dispute_disposition'
   | 'flake_recovery_attempted'
   | 'flake_recovery_analyze_invalidated'
