@@ -5110,7 +5110,18 @@ export class SessionManager extends EventEmitter {
    * included) without ending the session. Live, non-terminal sessions only.
    */
   interrupt(sessionId: string): boolean {
+    const row = getSession(sessionId);
+    const audit = (outcome: string, reason?: string) =>
+      recordEvent({
+        event_type: 'session_interrupted',
+        actor_type: 'operator',
+        actor_id: sessionId,
+        project_id: row?.project_id ?? null,
+        task_id: row?.task_id || null,
+        payload: { session_id: sessionId, outcome, ...(reason && { reason }) },
+      });
     const fail = (reason: string, detail: string): false => {
+      audit('refused', reason);
       this.emit('message', {
         type: 'session_action_failed',
         sessionId,
@@ -5121,7 +5132,6 @@ export class SessionManager extends EventEmitter {
       return false;
     };
     const session = this.sessions.get(sessionId);
-    const row = getSession(sessionId);
     if (!session || session.hasEnded) {
       return fail('not_live', 'Session is not live; nothing to interrupt.');
     }
@@ -5138,14 +5148,7 @@ export class SessionManager extends EventEmitter {
         'The session transport could not accept an interrupt.',
       );
     }
-    recordEvent({
-      event_type: 'session_interrupted',
-      actor_type: 'operator',
-      actor_id: sessionId,
-      project_id: row.project_id ?? null,
-      task_id: row.task_id || null,
-      payload: { session_id: sessionId },
-    });
+    audit('delivered');
     return true;
   }
 

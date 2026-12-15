@@ -60,6 +60,20 @@ describe('PlanningOrchestrator — operator-interrupted turn', () => {
     expect(sm.enqueueFeedback).not.toHaveBeenCalled();
   });
 
+  it('takes no action on the turn-boundary result event of an interrupted turn', async () => {
+    const sm = makeSessionManager(true);
+    new PlanningOrchestrator(sm);
+    sm.emit('message', {
+      type: 'session_event',
+      sessionId: SESSION_ID,
+      eventType: 'result',
+      content: '{}',
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sm.wasTurnInterrupted).toHaveBeenCalledWith(SESSION_ID);
+    expect(sm.enqueueFeedback).not.toHaveBeenCalled();
+  });
+
   it('still nudges a non-interrupted turn in the same state', async () => {
     const sm = makeSessionManager(false);
     new PlanningOrchestrator(sm);
