@@ -199,13 +199,21 @@ describe('ops.prIntent approve route — existing-behaviour regression guard', (
     expect(enqueue.mock.calls[0][1]).toBe('ops-pr-intent-approved');
   });
 
-  it('enqueues no feedback when a test.override is approved', async () => {
+  it('enqueues test-override-committed (not ops-pr-intent-approved) when a test.override is approved', async () => {
     insertOpsSession('task-1');
     const now = Date.now();
     insertStagedIntent({
       id: 'override-1',
       kind: 'test.override',
-      payload: '{}',
+      payload: JSON.stringify({
+        taskId: 'task-1',
+        testIds: ['pkg.test_a'],
+        evidence: {
+          traceReads: 'r',
+          targetedRunIds: ['run-1'],
+          investigationNote: 'n',
+        },
+      }),
       payload_hash: 'hash-override',
       task_id: null,
       project_id: 'proj-1',
@@ -231,7 +239,23 @@ describe('ops.prIntent approve route — existing-behaviour regression guard', (
 
     expect(res.status).toBe(200);
     expect(res.body.state).toBe('committed');
-    expect(lastSessionManager.enqueueFeedback).not.toHaveBeenCalled();
+    const enqueue = lastSessionManager.enqueueFeedback as ReturnType<
+      typeof vi.fn
+    >;
+    expect(enqueue).toHaveBeenCalledTimes(1);
+    expect(enqueue.mock.calls[0][1]).toBe('test-override-committed');
+    expect(String(enqueue.mock.calls[0][2])).toContain('pkg.test_a');
+    const audit = db
+      .prepare(
+        `SELECT payload FROM audit_log WHERE event_type = 'test_override_committed'`,
+      )
+      .all() as Array<{ payload: string }>;
+    expect(audit).toHaveLength(1);
+    expect(JSON.parse(audit[0].payload)).toEqual({
+      intentId: 'override-1',
+      taskId: 'task-1',
+      testIds: ['pkg.test_a'],
+    });
   });
 });
 
