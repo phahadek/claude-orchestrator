@@ -16,6 +16,10 @@ confirm-gated and complete. The whole point of this skill is that **nothing impo
 skipped and nothing gets improvised**: the playbook is authoritative; if reality diverges
 from it, you stop and ask rather than guess.
 
+> This skill is the break-glass path (most deploys are launched from the orchestrator UI). A session
+> runs it whenever the operator asks for a deploy in words, not only on a `/deploy` invocation, and
+> never tells the operator to run `/deploy`.
+>
 > Deploy touches production. Expect `sudo` / `systemctl` steps to raise approval prompts —
 > that is correct and desired here (a human is present). Follow § Shell hygiene in
 > `procedures.md`: one command per Bash call, `git -C <path>` / `sudo -u <user> …`, never
