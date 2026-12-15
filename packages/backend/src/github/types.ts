@@ -212,6 +212,8 @@ export interface DispositionsParsedPayload {
  */
 export interface ReviewVerdictItem {
   verdict: 'approved' | 'needs_changes' | 'incomplete' | 'error';
+  /** Absent means 'conformance'. */
+  source?: 'conformance' | 'depth';
   dimensions: Array<{ name: string; passed: boolean; notes?: string }>;
   summary: string;
   manualItemsForHuman?: string[];

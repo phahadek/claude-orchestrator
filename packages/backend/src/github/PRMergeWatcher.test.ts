@@ -3656,6 +3656,47 @@ describe('PRMergeWatcher — incomplete verdict + push triggers re-review', () =
     ).not.toHaveBeenCalled();
     expect(messages.some((m) => m.type === 'review_escalated')).toBe(true);
   });
+
+  it('sets max_reviews at the iteration cap when the stored verdict is a depth-sourced needs_changes', async () => {
+    const pr = makePRRow({
+      head_sha: 'sha-new',
+      last_reviewed_sha: 'sha-old',
+      review_iteration: 3,
+      review_session_id: 'review-session',
+      session_id: 'coding-session',
+      review_result: JSON.stringify({
+        verdict: 'needs_changes',
+        source: 'depth',
+        summary: 'Depth failure.',
+        dimensions: [{ name: 'Security', passed: false, notes: 'risk' }],
+      }),
+    });
+    const reviewOrchestrator = makeMockReviewOrchestrator();
+    const github = makeMockGitHub();
+    vi.mocked(github.fetchPR as ReturnType<typeof vi.fn>).mockResolvedValue({
+      headSha: 'sha-new',
+    });
+
+    const watcher = new PRMergeWatcher(
+      github,
+      makeMockSessions(),
+      makeMockNotion(),
+      () => {},
+    );
+    watcher.setReviewOrchestrator(reviewOrchestrator);
+
+    await watcher.handlePushDetected(pr);
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(vi.mocked(setPauseReason)).toHaveBeenCalledWith(
+      pr.pr_number,
+      pr.repo,
+      'max_reviews',
+    );
+    expect(
+      vi.mocked(reviewOrchestrator.enqueueReview as ReturnType<typeof vi.fn>),
+    ).not.toHaveBeenCalled();
+  });
 });
 
 // ── No merge-time test gate / re-gate ─────────────────────────────────────────

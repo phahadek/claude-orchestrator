@@ -1051,6 +1051,86 @@ describe('ReviewOrchestrator — depth review dispatch gating', () => {
 });
 
 describe('ReviewOrchestrator — depth review finding routing', () => {
+  function failingDepth() {
+    return vi.fn().mockResolvedValue(
+      makeDepthResult({
+        verdict: 'fail',
+        dimensions: [{ name: 'Security', passed: false, notes: 'Bad.' }],
+        summary: 'Found a security defect.',
+        hasNonSizeFailure: true,
+      }),
+    );
+  }
+
+  it('discards a depth finding that finishes after the PR head moved on', async () => {
+    vi.mocked(getPRByNumber)
+      .mockReturnValueOnce({ ...basePRRow, head_sha: 'sha-old' } as any)
+      .mockReturnValue({ ...basePRRow, head_sha: 'sha-new' } as any);
+    vi.mocked(setPRReviewResult).mockClear();
+    const sm = makeMockSessionManager();
+    const orch = new ReviewOrchestrator(
+      makeMockReviewService(),
+      sm as any,
+      true,
+    );
+    orch.setDepthReviewService(makeMockDepthReviewService(failingDepth()));
+
+    await orch.runDepthReviewAfterPushApproval(baseJob, 'proj-1');
+
+    expect(vi.mocked(setPRReviewResult)).not.toHaveBeenCalled();
+    expect(vi.mocked(sm.enqueueFeedback)).not.toHaveBeenCalled();
+  });
+
+  it('still routes the finding when persisting the needs_changes verdict throws', async () => {
+    vi.mocked(getPRByNumber).mockReturnValue(basePRRow as any);
+    vi.mocked(setPRReviewResult).mockImplementationOnce(() => {
+      throw new Error('disk full');
+    });
+    const sm = makeMockSessionManager();
+    const orch = new ReviewOrchestrator(
+      makeMockReviewService(),
+      sm as any,
+      true,
+    );
+    orch.setDepthReviewService(makeMockDepthReviewService(failingDepth()));
+
+    await orch.runDepthReviewAfterPushApproval(baseJob, 'proj-1');
+
+    expect(vi.mocked(sm.enqueueFeedback)).toHaveBeenCalledOnce();
+  });
+
+  it('three consecutive non-size depth failures on three different head SHAs never set depth_review_escalation', async () => {
+    const sm = makeMockSessionManager();
+    const rs = makeMockReviewService();
+    const runDepthReview = vi.fn().mockResolvedValue(
+      makeDepthResult({
+        verdict: 'fail',
+        dimensions: [{ name: 'Security', passed: false, notes: 'Bad.' }],
+        summary: 'Found a security defect.',
+        hasNonSizeFailure: true,
+      }),
+    );
+    const orch = new ReviewOrchestrator(rs, sm as any, true);
+    orch.setDepthReviewService(makeMockDepthReviewService(runDepthReview));
+
+    for (const sha of ['sha-1', 'sha-2', 'sha-3']) {
+      vi.mocked(getPRByNumber).mockReturnValue({
+        ...basePRRow,
+        head_sha: sha,
+      } as any);
+      await orch.runDepthReviewAfterPushApproval(baseJob, 'proj-1');
+    }
+
+    expect(runDepthReview).toHaveBeenCalledTimes(3);
+    expect(vi.mocked(sm.enqueueFeedback)).toHaveBeenCalledTimes(3);
+    expect(vi.mocked(setPauseReason)).not.toHaveBeenCalledWith(
+      1,
+      'owner/repo',
+      'depth_review_escalation',
+      expect.anything(),
+    );
+  });
+
   it('routes a security/concurrency/reliability/data-integrity finding to the implementing session (enqueueFeedback), not escalate — PR #1630 regression', async () => {
     vi.mocked(getPRByNumber).mockReturnValue(basePRRow as any);
     vi.mocked(getDepthReviewVerdict).mockReturnValue(undefined);
@@ -1208,7 +1288,7 @@ describe('ReviewOrchestrator — depth review finding routing', () => {
     },
   );
 
-  it('bounds re-routing the identical finding on an unchanged head SHA — escalates once the bound is hit', async () => {
+  it('does not escalate a repeated finding on an unchanged head SHA — the regular max_review_iterations bound applies instead', async () => {
     vi.mocked(getPRByNumber).mockReturnValue(basePRRow as any);
     // Two prior routes already recorded against this same head_sha.
     vi.mocked(getDepthReviewVerdict).mockReturnValue({
@@ -1249,16 +1329,15 @@ describe('ReviewOrchestrator — depth review finding routing', () => {
     sm.emit('pr_opened', baseJob);
     await new Promise((r) => setTimeout(r, 40));
 
-    expect(vi.mocked(setPauseReason)).toHaveBeenCalledWith(
+    expect(vi.mocked(setPauseReason)).not.toHaveBeenCalledWith(
       1,
       'owner/repo',
       'depth_review_escalation',
-      expect.stringContaining('re-routed'),
+      expect.anything(),
     );
     expect(
       messages.some((m) => (m as { type: string }).type === 'review_escalated'),
-    ).toBe(true);
-    // Still routes to the session even though the bound was hit.
+    ).toBe(false);
     expect(vi.mocked(sm.enqueueFeedback)).toHaveBeenCalledOnce();
   });
 
@@ -1314,7 +1393,7 @@ describe('ReviewOrchestrator — depth review finding routing', () => {
     expect(vi.mocked(sm.enqueueFeedback)).toHaveBeenCalledOnce();
   });
 
-  it('keeps the depth_review_pending hold (auto-merge stays held) when routing a non-floor finding to the session', async () => {
+  it('writes a depth-sourced needs_changes verdict, clears depth_review_pending and routes formatReviewFeedback output (no re-merge attempt)', async () => {
     const depthReviewPendingRow = {
       ...basePRRow,
       pause_reason: serializePauseReason(
@@ -1350,11 +1429,27 @@ describe('ReviewOrchestrator — depth review finding routing', () => {
     await new Promise((r) => setTimeout(r, 40));
 
     expect(vi.mocked(sm.enqueueFeedback)).toHaveBeenCalledOnce();
-    // Hold not cleared, merge not re-attempted — the finding is outstanding.
+    const stored = JSON.parse(
+      vi.mocked(setPRReviewResult).mock.calls.at(-1)![2] as string,
+    );
+    expect(stored).toMatchObject({
+      verdict: 'needs_changes',
+      source: 'depth',
+      dimensions: [{ name: 'Security', passed: false, notes: 'Bad.' }],
+    });
+    expect(vi.mocked(clearPauseReasonEntry)).toHaveBeenCalledWith(
+      1,
+      'owner/repo',
+      'depth_review_pending',
+    );
     expect(vi.mocked(setPauseReason)).not.toHaveBeenCalledWith(
       1,
       'owner/repo',
-      null,
+      'depth_review_escalation',
+      expect.anything(),
+    );
+    expect(vi.mocked(sm.enqueueFeedback).mock.calls[0][2]).toContain(
+      'review.dispute',
     );
     expect(autoMerger.attempt).not.toHaveBeenCalled();
   });
@@ -1482,7 +1577,7 @@ describe('ReviewOrchestrator — depth review verdict persistence', () => {
       ]),
       summary: 'Found a security defect.',
       depth_session_id: 'depth-session-42',
-      route_count: 1,
+      route_count: 0,
     });
     expect(vi.mocked(recordEvent)).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1497,7 +1592,7 @@ describe('ReviewOrchestrator — depth review verdict persistence', () => {
     );
   });
 
-  it('does not touch pull_requests.review_result (setPRReviewResult) on a depth-review completion', async () => {
+  it('overwrites review_result with a depth-sourced needs_changes on a non-size depth failure', async () => {
     vi.mocked(getPRByNumber).mockReturnValue(basePRRow as any);
 
     const sm = makeMockSessionManager();
@@ -1523,7 +1618,10 @@ describe('ReviewOrchestrator — depth review verdict persistence', () => {
     sm.emit('pr_opened', baseJob);
     await new Promise((r) => setTimeout(r, 40));
 
-    expect(vi.mocked(setPRReviewResult)).not.toHaveBeenCalled();
+    expect(vi.mocked(setPRReviewResult)).toHaveBeenCalledTimes(1);
+    expect(
+      JSON.parse(vi.mocked(setPRReviewResult).mock.calls[0][2] as string),
+    ).toMatchObject({ verdict: 'needs_changes', source: 'depth' });
   });
 
   it('fails open on a depth-verdict storage error — routing to the session still occurs', async () => {

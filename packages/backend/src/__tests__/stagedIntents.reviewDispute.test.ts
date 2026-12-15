@@ -39,6 +39,7 @@ import {
 } from '../routes/stagedIntents';
 import type { SessionManager } from '../session/SessionManager';
 import type { PRReviewService } from '../github/PRReviewService';
+import type { ReviewOrchestrator } from '../github/ReviewOrchestrator';
 
 const NOW = '2024-01-01T00:00:00Z';
 const SESSION_ID = 'session-review-dispute';
@@ -96,6 +97,12 @@ function makePRReviewService(): PRReviewService {
   } as unknown as PRReviewService;
 }
 
+function makeReviewOrchestrator(): ReviewOrchestrator {
+  return {
+    runDepthReviewAfterPushApproval: vi.fn().mockResolvedValue(undefined),
+  } as unknown as ReviewOrchestrator;
+}
+
 beforeEach(() => {
   mockRecordEvent.mockReset();
   db.prepare('DELETE FROM staged_intent').run();
@@ -148,6 +155,33 @@ describe('review.dispute — stage-time validation', () => {
         'substantive rationale',
       ),
     ).toThrow(/was not found/);
+  });
+
+  it('accepts staging on a PR whose review_result is a depth-sourced needs_changes', () => {
+    insertAuthoringSession('task-1');
+    insertPR({
+      pr_number: 42,
+      task_id: 'task-1',
+      review_result: JSON.stringify({
+        verdict: 'needs_changes',
+        source: 'depth',
+      }),
+    });
+
+    const intent = stageIntent(
+      'review.dispute',
+      {
+        taskId: 'task-1',
+        prNumber: 42,
+        repo: 'owner/repo',
+        rationale: 'patchOf strips the defaults; the finding is refuted.',
+      },
+      'proj-1',
+      null,
+      SESSION_ID,
+      'Depth finding rested on a claim the code refutes.',
+    );
+    expect(intent.state).toBe('staged');
   });
 
   it('refuses a groupId', () => {
@@ -279,6 +313,93 @@ describe('review.dispute — disposition', () => {
       42,
       'owner/repo',
       'task-1',
+      'proj-1',
+      undefined,
+      undefined,
+    );
+  });
+
+  it('approving a dispute on a depth-sourced verdict writes approved, arms no depth hold and runs no depth review', async () => {
+    insertAuthoringSession('task-1');
+    insertPR({
+      pr_number: 42,
+      task_id: 'task-1',
+      review_result: JSON.stringify({
+        verdict: 'needs_changes',
+        source: 'depth',
+        dimensions: [{ name: 'Security', passed: false, notes: 'risk' }],
+      }),
+    });
+    const staged = stageRow();
+
+    const prReviewService = makePRReviewService();
+    const reviewOrchestrator = makeReviewOrchestrator();
+    const app = express();
+    app.use(express.json());
+    app.use(
+      '/api',
+      createStagedIntentsRouter(
+        undefined,
+        makeSessionManager(),
+        prReviewService,
+        reviewOrchestrator,
+      ),
+    );
+
+    const res = await supertest(app).post(
+      `/api/staged-intents/${staged.id}/approve`,
+    );
+    expect(res.status).toBe(200);
+
+    const result = JSON.parse(getPRByNumber(42, 'owner/repo')!.review_result!);
+    expect(result.verdict).toBe('approved');
+    expect(prReviewService.handleApprovedVerdict).toHaveBeenCalledWith(
+      42,
+      'owner/repo',
+      'task-1',
+      'proj-1',
+      undefined,
+      { armDepthHold: false },
+    );
+    expect(
+      reviewOrchestrator.runDepthReviewAfterPushApproval,
+    ).not.toHaveBeenCalled();
+  });
+
+  it('approving a dispute on a conformance-sourced verdict dispatches the depth pass exactly once', async () => {
+    insertAuthoringSession('task-1');
+    insertPR({
+      pr_number: 42,
+      task_id: 'task-1',
+      review_result: JSON.stringify({ verdict: 'needs_changes' }),
+    });
+    const staged = stageRow();
+
+    const prReviewService = makePRReviewService();
+    const reviewOrchestrator = makeReviewOrchestrator();
+    const app = express();
+    app.use(express.json());
+    app.use(
+      '/api',
+      createStagedIntentsRouter(
+        undefined,
+        makeSessionManager(),
+        prReviewService,
+        reviewOrchestrator,
+      ),
+    );
+
+    const res = await supertest(app).post(
+      `/api/staged-intents/${staged.id}/approve`,
+    );
+    expect(res.status).toBe(200);
+    expect(
+      reviewOrchestrator.runDepthReviewAfterPushApproval,
+    ).toHaveBeenCalledTimes(1);
+    expect(
+      reviewOrchestrator.runDepthReviewAfterPushApproval,
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({ prNumber: 42, repo: 'owner/repo' }),
       'proj-1',
     );
   });

@@ -355,9 +355,8 @@ export const PAUSE_REASON_REGISTRY: Record<
   // implementing session gets a shot at fixing it. This reason is raised
   // only for the cases a human must adjudicate: the finding touches a
   // baseline-floor path (CI/workflow config, migrations, auth, secrets), the
-  // PR has no linked session to route to, or the same finding has already
-  // been routed MAX_DEPTH_REVIEW_ROUTE_ATTEMPTS times on an unchanged head
-  // SHA without a fix landing. `detail` names which of these applied. A
+  // or the PR has no linked session to route to. `detail` names which of
+  // these applied. A
   // floor finding on a PR that does have a session both escalates AND
   // routes (see ReviewOrchestrator's dispatchDepthReview) — this reason
   // doesn't mean the session was left uninformed, only that an operator was

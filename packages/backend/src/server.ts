@@ -454,6 +454,7 @@ app.use(
     planningOrchestrator,
     sessionManager,
     prReviewService,
+    reviewOrchestrator,
   ),
 );
 app.use('/api', createGateStateRouter());
