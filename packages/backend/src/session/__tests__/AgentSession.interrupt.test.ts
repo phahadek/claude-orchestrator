@@ -134,6 +134,7 @@ describe('AgentSession.interrupt', () => {
     const { session, sm, resolveRun, emit } = setup();
     const runPromise = session.run();
     await new Promise((r) => setTimeout(r, 0));
+    session.sendMessage('work');
 
     expect(session.interrupt()).toBe(true);
     emit({
@@ -159,6 +160,7 @@ describe('AgentSession.interrupt', () => {
     const { session, emit } = setup(false);
     void session.run();
     await new Promise((r) => setTimeout(r, 0));
+    session.sendMessage('work');
 
     expect(session.interrupt()).toBe(false);
     emit({ type: 'result', is_error: false });
@@ -166,10 +168,39 @@ describe('AgentSession.interrupt', () => {
     expect(session.lastTurnInterrupted).toBe(false);
   });
 
+  it('does not arm the flag when no turn is in flight, so a later real error is not swallowed', async () => {
+    const { session, runner, emit } = setup();
+    void session.run();
+    await new Promise((r) => setTimeout(r, 0));
+    session.sendMessage('work');
+    emit({ type: 'result', is_error: false });
+
+    expect(session.interrupt()).toBe(false);
+    expect(runner.interrupt).not.toHaveBeenCalled();
+
+    session.sendMessage('next');
+    emit({ type: 'result', is_error: true, result: 'real failure' });
+    expect(session.lastTurnInterrupted).toBe(false);
+    expect(row().status).not.toBe('idle');
+  });
+
+  it('clears a pending interrupt when a new message is sent before its result arrives', async () => {
+    const { session, emit } = setup();
+    void session.run();
+    await new Promise((r) => setTimeout(r, 0));
+    session.sendMessage('work');
+    expect(session.interrupt()).toBe(true);
+
+    session.sendMessage('next');
+    emit({ type: 'result', is_error: true, result: 'real failure' });
+    expect(session.lastTurnInterrupted).toBe(false);
+  });
+
   it('clears the interrupted flag once a new message is sent', async () => {
     const { session, emit } = setup();
     void session.run();
     await new Promise((r) => setTimeout(r, 0));
+    session.sendMessage('work');
 
     session.interrupt();
     emit({ type: 'result', is_error: true, result: 'interrupted' });

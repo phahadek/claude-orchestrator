@@ -4086,6 +4086,7 @@ The full task spec and all rules are in your system prompt. Begin implementing d
     if (delivered) {
       this._turnInFlight = true;
       this._lastTurnInterrupted = false;
+      this._interruptRequested = false;
     }
     return delivered;
   }
@@ -4096,7 +4097,9 @@ The full task spec and all rules are in your system prompt. Begin implementing d
    * operator-initiated: no error classification, no planning nudges.
    */
   interrupt(): boolean {
-    if (this.hasEnded) return false;
+    // Only a turn actually in flight can be interrupted; arming the flag with
+    // no turn to consume it would misclassify the next, unrelated turn.
+    if (this.hasEnded || !this._turnInFlight) return false;
     const handed = this.runner.interrupt();
     if (handed) this._interruptRequested = true;
     return handed;
