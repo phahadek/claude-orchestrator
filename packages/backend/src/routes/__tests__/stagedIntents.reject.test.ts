@@ -45,6 +45,8 @@ import {
   listStagedIntentsBySession,
   insertSession,
   insertStagedIntent,
+  insertTestRequestRun,
+  insertTestRunResults,
 } from '../../db/queries';
 import type { PlanningOrchestrator } from '../../orchestration/PlanningOrchestrator';
 
@@ -370,6 +372,20 @@ describe('reject of test.override / report.file staged by a code session', () =>
       session_type: type as never,
     });
   };
+  beforeEach(() => {
+    db.prepare(
+      'DELETE FROM test_run_results WHERE test_request_run_id = ?',
+    ).run('run-1');
+    db.prepare('DELETE FROM test_request_runs WHERE id = ?').run('run-1');
+    insertTestRequestRun('run-1', 'proj-1', 'hash-1', null, 0);
+    insertTestRunResults(
+      'run-1',
+      'proj-1',
+      [{ test_id: 't1', name: 't1', outcome: 'failed', duration_ms: 1 }],
+      null,
+      false,
+    );
+  });
   const payloads: Record<string, unknown> = {
     'test.override': {
       taskId: 'task-1',
