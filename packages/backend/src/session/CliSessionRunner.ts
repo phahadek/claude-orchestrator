@@ -1,5 +1,6 @@
 import { spawn, ChildProcess, execSync } from 'child_process';
 import { createInterface } from 'readline';
+import { randomUUID } from 'crypto';
 import {
   config,
   BASH_MAX_OUTPUT_LENGTH,
@@ -498,6 +499,26 @@ export class CliSessionRunner implements ISessionRunner {
       log(
         this.sessionId,
         `sendMessage stdin.write failed: ${(err as Error).message}`,
+      );
+      return false;
+    }
+  }
+
+  interrupt(): boolean {
+    if (!this.proc?.stdin?.writable) return false;
+    try {
+      this.proc.stdin.write(
+        JSON.stringify({
+          type: 'control_request',
+          request_id: randomUUID(),
+          request: { subtype: 'interrupt' },
+        }) + '\n',
+      );
+      return true;
+    } catch (err) {
+      log(
+        this.sessionId,
+        `interrupt stdin.write failed: ${(err as Error).message}`,
       );
       return false;
     }

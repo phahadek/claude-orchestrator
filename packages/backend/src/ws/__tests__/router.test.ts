@@ -20,6 +20,7 @@ function makeSessions(overrides: Partial<Record<string, unknown>> = {}) {
     start: vi.fn(),
     kill: vi.fn(),
     endSession: vi.fn(),
+    interrupt: vi.fn(),
     ...overrides,
   } as unknown as SessionManager;
 }
@@ -93,6 +94,20 @@ describe('router: dispatch', () => {
     };
     expect(error.type).toBe('error');
     expect(error.message).toMatch(/taskUrl or taskId/);
+  });
+});
+
+describe('router: interrupt', () => {
+  it('dispatches interrupt to SessionManager.interrupt', async () => {
+    const sessions = makeSessions();
+    await handleMessage(
+      makeWs(),
+      JSON.stringify({ type: 'interrupt', sessionId: SESSION_ID }),
+      sessions,
+    );
+    expect(sessions.interrupt).toHaveBeenCalledWith(SESSION_ID);
+    expect(sessions.kill).not.toHaveBeenCalled();
+    expect(sessions.sendOrResume).not.toHaveBeenCalled();
   });
 });
 

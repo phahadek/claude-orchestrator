@@ -63,6 +63,7 @@ export class ApiSessionRunner implements ISessionRunner {
   private messageQueue: MessageQueue | null = null;
   private _hasSpawnError = false;
   private _killRequested = false;
+  private activeQuery: { interrupt?: () => Promise<void> } | null = null;
 
   constructor(private readonly sessionId: string) {}
 
@@ -174,6 +175,9 @@ export class ApiSessionRunner implements ISessionRunner {
 
     try {
       const qry = query({ prompt: this.messageQueue, options: sdkOptions });
+      this.activeQuery = qry as unknown as {
+        interrupt?: () => Promise<void>;
+      };
 
       for await (const message of qry) {
         if (this._killRequested) break;
@@ -202,6 +206,18 @@ export class ApiSessionRunner implements ISessionRunner {
       message: { role: 'user', content: message },
       parent_tool_use_id: null,
       session_id: '',
+    });
+    return true;
+  }
+
+  interrupt(): boolean {
+    const q = this.activeQuery;
+    if (!q || typeof q.interrupt !== 'function') return false;
+    void q.interrupt().catch((err: unknown) => {
+      logger.warn(
+        `[ApiSessionRunner ${this.sessionId.slice(0, 8)}] interrupt failed:`,
+        err,
+      );
     });
     return true;
   }

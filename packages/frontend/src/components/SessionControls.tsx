@@ -303,6 +303,17 @@ export function SessionControls({
           <ElapsedTime session={session} />
         </div>
 
+        {session.status === 'running' && (
+          <button
+            className={styles.endSessionButton}
+            title="Stop the current turn (sub-agents included) and keep the session alive"
+            onClick={() =>
+              send({ type: 'interrupt', sessionId: session.sessionId })
+            }
+          >
+            Interrupt
+          </button>
+        )}
         {isActive && (
           <button
             className={styles.endSessionButton}

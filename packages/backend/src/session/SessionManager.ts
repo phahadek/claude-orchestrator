@@ -5100,6 +5100,58 @@ export class SessionManager extends EventEmitter {
     );
   }
 
+  /** True when the session's most recent turn ended via an operator interrupt. */
+  wasTurnInterrupted(sessionId: string): boolean {
+    return this.sessions.get(sessionId)?.lastTurnInterrupted ?? false;
+  }
+
+  /**
+   * Operator interrupt: cancel the live session's in-flight turn (sub-agents
+   * included) without ending the session. Live, non-terminal sessions only.
+   */
+  interrupt(sessionId: string): boolean {
+    const row = getSession(sessionId);
+    const audit = (outcome: string, reason?: string) =>
+      recordEvent({
+        event_type: 'session_interrupted',
+        actor_type: 'operator',
+        actor_id: sessionId,
+        project_id: row?.project_id ?? null,
+        task_id: row?.task_id || null,
+        payload: { session_id: sessionId, outcome, ...(reason && { reason }) },
+      });
+    const fail = (reason: string, detail: string): false => {
+      audit('refused', reason);
+      this.emit('message', {
+        type: 'session_action_failed',
+        sessionId,
+        action: 'interrupt',
+        reason,
+        detail,
+      } satisfies ServerMessage);
+      return false;
+    };
+    const session = this.sessions.get(sessionId);
+    if (!session || session.hasEnded) {
+      return fail('not_live', 'Session is not live; nothing to interrupt.');
+    }
+    if (!row || row.status !== 'running') {
+      return fail(
+        'not_running',
+        `Session is ${row?.status ?? 'missing'}, not running; nothing to interrupt.`,
+      );
+    }
+    const handed = session.interrupt();
+    if (!handed) {
+      return fail(
+        'transport_unavailable',
+        'The session transport could not accept an interrupt.',
+      );
+    }
+    audit('delivered');
+    return true;
+  }
+
   /**
    * Close stdin on the session process so the CLI can exit cleanly, then
    * verify it actually did and escalate to a forceful kill if not.

@@ -674,6 +674,8 @@ export class AgentSession extends EventEmitter {
 
   /** The underlying I/O adapter (CLI subprocess or Agent SDK). */
   private runner: ISessionRunner;
+  private _interruptRequested = false;
+  private _lastTurnInterrupted = false;
 
   constructor(
     public readonly sessionId: string,
@@ -1498,6 +1500,7 @@ The full task spec and all rules are in your system prompt. Begin implementing d
    * a genuine failure.
    */
   private wasLastEventSuccessfulResult(): boolean {
+    if (this._lastTurnInterrupted) return true;
     const events = getEventsBySession(this.sessionId);
     const lastEvent = lastTurnLevelEvent(events);
     if (!lastEvent) return false;
@@ -1519,6 +1522,7 @@ The full task spec and all rules are in your system prompt. Begin implementing d
    * inference."
    */
   private getLastResultErrorDetail(): string | undefined {
+    if (this._lastTurnInterrupted) return undefined;
     try {
       const events = getEventsBySession(this.sessionId);
       const lastEvent = lastTurnLevelEvent(events);
@@ -2011,7 +2015,22 @@ The full task spec and all rules are in your system prompt. Begin implementing d
     // Also signal turn completion so the server can check for new commits.
     if (rawType === 'result') {
       this._turnInFlight = false;
-      if (event.is_error !== true) {
+      const interruptedTurn = this._interruptRequested;
+      this._interruptRequested = false;
+      this._lastTurnInterrupted = interruptedTurn;
+      if (interruptedTurn) {
+        try {
+          updateSessionStatus(this.sessionId, 'idle');
+        } catch {
+          // Best-effort — DB may be unavailable or mocked without this function.
+        }
+        this.broadcast({
+          type: 'session_status',
+          sessionId: this.sessionId,
+          status: 'idle',
+        });
+      }
+      if (event.is_error !== true || interruptedTurn) {
         try {
           clearSessionPauseReasonIf(
             this.sessionId,
@@ -4066,8 +4085,29 @@ The full task spec and all rules are in your system prompt. Begin implementing d
     const delivered = this.runner.sendMessage(message);
     if (delivered) {
       this._turnInFlight = true;
+      this._lastTurnInterrupted = false;
+      this._interruptRequested = false;
     }
     return delivered;
+  }
+
+  /**
+   * Cancel the in-flight turn (sub-agents included) without ending the
+   * session. The result event that ends the turn is then treated as
+   * operator-initiated: no error classification, no planning nudges.
+   */
+  interrupt(): boolean {
+    // Only a turn actually in flight can be interrupted; arming the flag with
+    // no turn to consume it would misclassify the next, unrelated turn.
+    if (this.hasEnded || !this._turnInFlight) return false;
+    const handed = this.runner.interrupt();
+    if (handed) this._interruptRequested = true;
+    return handed;
+  }
+
+  /** True when the most recent turn ended because the operator interrupted it. */
+  get lastTurnInterrupted(): boolean {
+    return this._lastTurnInterrupted;
   }
 
   /**

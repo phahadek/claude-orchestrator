@@ -316,6 +316,9 @@ export class PlanningOrchestrator {
     // state for a dispatched planning session, status stays 'running') or
     // exits — unlike session_ended, which only fires on actual process exit.
     if (msg.type === 'session_event' && msg.eventType === 'result') {
+      // An operator-interrupted turn must leave the session idle for the
+      // operator — never nudge it back to work.
+      if (this.sessionManager.wasTurnInterrupted?.(msg.sessionId)) return;
       const wentTerminal = this.applyPendingApproveTerminal(msg.sessionId);
       if (!wentTerminal) {
         this.checkBlockedMembersNudgeOnTurnEnd(msg.sessionId);
@@ -396,6 +399,7 @@ export class PlanningOrchestrator {
   private async onSessionParked(sessionId: string): Promise<void> {
     const row = getSession(sessionId);
     if (!row || !isPlanningSession(row.session_type ?? '')) return;
+    if (this.sessionManager.wasTurnInterrupted?.(sessionId)) return;
 
     const fedBack = await this.verifyAndRoutePendingGroups(sessionId);
     if (fedBack) return;
