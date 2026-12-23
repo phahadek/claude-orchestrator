@@ -1,5 +1,6 @@
 import type { TaskView } from '../types/taskView';
 import { STATUS_EMOJI } from '../utils/taskSort';
+import { recoverTask } from '../utils/recoverTask';
 import { UrgentToggle } from './UrgentToggle';
 import styles from './CompactTaskCard.module.css';
 
@@ -47,6 +48,15 @@ export function CompactTaskCard({
     ? PRIORITY_ICONS[task.priorityLevel]
     : '';
   const isBlocked = task.blocked;
+  const notLaunchable =
+    task.displayStatus !== 'ready' && !!(task.pauseDetail ?? task.pauseReason);
+  const recovery = task.recoveryDescriptor;
+  const canRecover =
+    !!projectId && !!recovery?.available && recovery.action !== 'send_review';
+  const statusLabel = task.displayStatus
+    .split('_')
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
 
   return (
     <div
@@ -87,6 +97,12 @@ export function CompactTaskCard({
         </span>
         <span className={styles.taskName}>{task.taskName}</span>
 
+        {notLaunchable && !showStatus && (
+          <span aria-label={task.displayStatus}>
+            {STATUS_EMOJI[task.displayStatus]}
+          </span>
+        )}
+
         {task.planningSession && (
           <span
             className={styles.planningIcon}
@@ -121,6 +137,29 @@ export function CompactTaskCard({
             <span className={styles.blockerName}>
               ↳ +{task.blockerNames.length - 2} more
             </span>
+          )}
+        </div>
+      )}
+
+      {notLaunchable && (
+        <div className={styles.blockers}>
+          <span
+            className={styles.blockerName}
+            data-testid="compact-not-launchable-reason"
+          >
+            ↳ {statusLabel}: {task.pauseDetail ?? task.pauseReason ?? ''}
+          </span>
+          {canRecover && recovery && (
+            <button
+              type="button"
+              data-testid="compact-recover-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                void recoverTask(task.taskId, projectId!).catch(() => {});
+              }}
+            >
+              {recovery.label}
+            </button>
           )}
         </div>
       )}

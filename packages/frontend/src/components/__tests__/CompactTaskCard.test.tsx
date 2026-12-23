@@ -29,6 +29,88 @@ function makeTask(overrides: Partial<TaskView> = {}): TaskView {
 }
 
 describe('CompactTaskCard', () => {
+  it('shows a not-launchable reason for a non-ready row, none for ready', () => {
+    const { unmount } = render(
+      <CompactTaskCard
+        task={makeTask({
+          displayStatus: 'auto_recovering',
+          pauseReason: 'rate_limit',
+          pauseDetail: 'waiting for rate limit',
+        })}
+        showCheckbox={false}
+        checked={false}
+        onCheckChange={vi.fn()}
+        onClick={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByTestId('compact-not-launchable-reason').textContent,
+    ).toContain('waiting for rate limit');
+    unmount();
+    render(
+      <CompactTaskCard
+        task={makeTask()}
+        showCheckbox={true}
+        checked={false}
+        onCheckChange={vi.fn()}
+        onClick={vi.fn()}
+      />,
+    );
+    expect(screen.queryByTestId('compact-not-launchable-reason')).toBeNull();
+  });
+
+  it('recover button POSTs without triggering row click; absent for send_review', () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('fetch', fetchMock);
+    const onClick = vi.fn();
+    const task = makeTask({
+      taskId: 'notion:abc/1',
+      displayStatus: 'auto_recovering',
+      pauseReason: 'rate_limit',
+      recoveryDescriptor: {
+        available: true,
+        action: 'redispatch',
+        label: 'Redispatch',
+      },
+    });
+    const { unmount } = render(
+      <CompactTaskCard
+        task={task}
+        showCheckbox={false}
+        checked={false}
+        onCheckChange={vi.fn()}
+        onClick={onClick}
+        projectId="proj-1"
+      />,
+    );
+    fireEvent.click(screen.getByTestId('compact-recover-btn'));
+    expect(onClick).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toContain(
+      '/api/tasks/notion%3Aabc%2F1/recover?projectId=proj-1',
+    );
+    unmount();
+    render(
+      <CompactTaskCard
+        task={{
+          ...task,
+          recoveryDescriptor: {
+            available: true,
+            action: 'send_review',
+            label: 'Send',
+          },
+        }}
+        showCheckbox={false}
+        checked={false}
+        onCheckChange={vi.fn()}
+        onClick={onClick}
+        projectId="proj-1"
+      />,
+    );
+    expect(screen.queryByTestId('compact-recover-btn')).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
   it.each([
     ['🔴 Critical', 'critical', 0],
     ['🟠 High', 'high', 1],

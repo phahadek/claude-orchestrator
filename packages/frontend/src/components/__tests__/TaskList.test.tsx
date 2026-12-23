@@ -103,6 +103,28 @@ describe('TaskList', () => {
     expect(screen.getByTestId('task-list-loading')).toBeDefined();
   });
 
+  it('moves a paused Ready task into the Needs Attention group as a TaskCard', () => {
+    renderList([
+      makeTask({
+        taskId: 'p1',
+        taskName: 'Paused Ready',
+        notionStatus: '🗂️ Ready',
+        displayStatus: 'needs_attention',
+        pauseReason: 'launch_failed',
+      }),
+    ]);
+    const group = screen.getByTestId('group-header-needs_attention')
+      .parentElement as HTMLElement;
+    expect(within(group).getByText('Paused Ready')).toBeDefined();
+    expect(screen.queryByTestId('compact-task-card')).toBeNull();
+    expect(screen.queryByTestId('group-header-ready')).toBeNull();
+  });
+
+  it('renders no Needs Attention group when no task qualifies', () => {
+    renderList([makeTask({ taskId: 'r1', displayStatus: 'ready', wave: 1 })]);
+    expect(screen.queryByTestId('group-header-needs_attention')).toBeNull();
+  });
+
   it('renders an empty state when no active tasks exist', () => {
     renderList([]);
     expect(screen.getByTestId('task-list-empty')).toBeDefined();

@@ -43,7 +43,12 @@ export function sortByExecutionRank<T extends TaskView>(tasks: T[]): T[] {
   });
 }
 
-export type CodeCategory = 'in_progress' | 'ready' | 'backlog' | 'done';
+export type CodeCategory =
+  | 'in_progress'
+  | 'needs_attention'
+  | 'ready'
+  | 'backlog'
+  | 'done';
 
 /** Code-panel category, keyed on Notion status (not displayStatus) except merged-PR Done. */
 export function codeCategory(task: TaskView): CodeCategory {
@@ -51,7 +56,11 @@ export function codeCategory(task: TaskView): CodeCategory {
   const s = task.notionStatus;
   if (s.includes('In Progress') || s.includes('In Review'))
     return 'in_progress';
-  if (s.includes('Ready')) return 'ready';
+  if (s.includes('Ready')) {
+    return task.displayStatus === 'needs_attention'
+      ? 'needs_attention'
+      : 'ready';
+  }
   if (s.includes('Backlog') || s.includes('Blocked')) return 'backlog';
   switch (task.displayStatus) {
     case 'ready':

@@ -552,6 +552,9 @@ export function TaskList({
   const nonCodeNotDone = nonCodeTasks.filter((t) => t.displayStatus !== 'done');
 
   const readyCodeTasks = codeNotDone.filter((t) => codeCategory(t) === 'ready');
+  const needsAttentionCodeTasks = sortByExecutionRank(
+    codeNotDone.filter((t) => codeCategory(t) === 'needs_attention'),
+  );
   const inProgressCodeTasks = sortByExecutionRank(
     codeNotDone.filter((t) => codeCategory(t) === 'in_progress'),
   );
@@ -861,6 +864,45 @@ export function TaskList({
             {!collapsed.has('in_progress') && (
               <div className={styles.groupCards}>
                 {inProgressCodeTasks.map((task) => (
+                  <TaskCard
+                    key={task.taskId}
+                    task={task}
+                    selected={task.taskId === selectedTaskId}
+                    onClick={() => onSelectTask(task.taskId)}
+                    send={send}
+                    project={project}
+                    boardId={boardId}
+                    onMoveStaged={setMoveIntent}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {needsAttentionCodeTasks.length > 0 && (
+          <div className={styles.group} data-status="needs_attention">
+            <div
+              className={`${styles.groupHeader} ${styles.groupHeaderToggle}`}
+              onClick={() => toggleGroup('needs_attention')}
+              role="button"
+              aria-expanded={!collapsed.has('needs_attention')}
+              data-testid="group-header-needs_attention"
+            >
+              <span className={styles.groupLabel}>
+                {GROUP_LABELS.needs_attention}
+              </span>
+              <span className={styles.groupCount}>
+                {needsAttentionCodeTasks.length}
+              </span>
+              <span className={styles.toggle} aria-hidden="true">
+                {!collapsed.has('needs_attention') ? '▼' : '▶'}
+              </span>
+            </div>
+
+            {!collapsed.has('needs_attention') && (
+              <div className={styles.groupCards}>
+                {needsAttentionCodeTasks.map((task) => (
                   <TaskCard
                     key={task.taskId}
                     task={task}

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { sortByPriority } from '../taskSort';
+import { sortByPriority, codeCategory } from '../taskSort';
 import type { TaskView } from '../../types/taskView';
 
 // Mirrors the backend normalizer's output, which the board view carries to the frontend.
@@ -37,6 +37,23 @@ function makeTask(taskId: string, priority: string): TaskView {
     assignedRepo: null,
   };
 }
+
+describe('codeCategory', () => {
+  const t = (
+    notionStatus: string,
+    displayStatus: TaskView['displayStatus'],
+  ): TaskView => ({ ...makeTask('x', ''), notionStatus, displayStatus });
+  it('routes paused Ready tasks to needs_attention', () => {
+    expect(codeCategory(t('🗂️ Ready', 'needs_attention'))).toBe(
+      'needs_attention',
+    );
+    expect(codeCategory(t('🗂️ Ready', 'ready'))).toBe('ready');
+    expect(codeCategory(t('🔄 In Progress', 'needs_attention'))).toBe(
+      'in_progress',
+    );
+    expect(codeCategory(t('🗂️ Ready', 'done'))).toBe('done');
+  });
+});
 
 describe('sortByPriority', () => {
   it('is deterministic across differently-ordered inputs for equal-priority items', () => {
