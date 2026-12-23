@@ -103,6 +103,28 @@ describe('TaskList', () => {
     expect(screen.getByTestId('task-list-loading')).toBeDefined();
   });
 
+  it('moves a paused Ready task into the Needs Attention group as a TaskCard', () => {
+    renderList([
+      makeTask({
+        taskId: 'p1',
+        taskName: 'Paused Ready',
+        notionStatus: '🗂️ Ready',
+        displayStatus: 'needs_attention',
+        pauseReason: 'launch_failed',
+      }),
+    ]);
+    const group = screen.getByTestId('group-header-needs_attention')
+      .parentElement as HTMLElement;
+    expect(within(group).getByText('Paused Ready')).toBeDefined();
+    expect(screen.queryByTestId('compact-task-card')).toBeNull();
+    expect(screen.queryByTestId('group-header-ready')).toBeNull();
+  });
+
+  it('renders no Needs Attention group when no task qualifies', () => {
+    renderList([makeTask({ taskId: 'r1', displayStatus: 'ready', wave: 1 })]);
+    expect(screen.queryByTestId('group-header-needs_attention')).toBeNull();
+  });
+
   it('renders an empty state when no active tasks exist', () => {
     renderList([]);
     expect(screen.getByTestId('task-list-empty')).toBeDefined();
@@ -2735,7 +2757,7 @@ describe('TaskList', () => {
       expect(screen.queryByTestId('groom-launcher')).toBeNull();
     });
 
-    it('Ready task with a pause reason stays in Ready and is not selected by Select All', () => {
+    it('Ready task with a pause reason moves to Needs Attention and is not selected by Select All', () => {
       renderList([
         makeTask({
           taskId: 'p1',
@@ -2751,8 +2773,10 @@ describe('TaskList', () => {
         }),
       ]);
       const ready = screen.getByTestId('ready-section');
-      expect(within(ready).getByText('Paused Ready')).toBeDefined();
-      expect(screen.queryByTestId('group-header-needs_attention')).toBeNull();
+      expect(within(ready).queryByText('Paused Ready')).toBeNull();
+      const group = screen.getByTestId('group-header-needs_attention')
+        .parentElement as HTMLElement;
+      expect(within(group).getByText('Paused Ready')).toBeDefined();
       fireEvent.click(screen.getByTestId('select-all-btn'));
       expect(screen.getByTestId('launch-btn').textContent).toContain('(1)');
     });

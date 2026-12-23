@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { authedFetch } from '../api/projects';
+import { recoverTask } from '../utils/recoverTask';
 import type { TaskView, DisplayStatus, PauseReason } from '../types/taskView';
 import type { ClientMessage } from '@claude-orchestrator/backend/src/ws/types';
 import type { ProjectConfig } from '@claude-orchestrator/backend/src/config';
@@ -84,7 +85,7 @@ const PAUSE_REASON_LABELS: Record<PauseReason, string> = {
   notion_done_update_stuck:
     'PR merged but Notion status update failed repeatedly — update Notion to Done manually and clear the pause.',
   launch_failed:
-    'Launch failed repeatedly — fix the underlying issue (e.g. delete the stale branch) then restart the backend.',
+    "Launch failed 3 times in a row before the session started. Fix the cause (see the latest session's error), then click Redispatch. Restarting the backend does not clear this pause.",
   diverged_branch:
     'Branch has diverged from origin — manual reconciliation needed before auto-push can resume.',
   diverged_branch_unresolved:
@@ -237,15 +238,10 @@ export function TaskCard({
     setRecoveryInFlight(true);
     try {
       const isSendReview = task.recoveryDescriptor?.action === 'send_review';
-      await authedFetch(
-        `/api/tasks/${encodeURIComponent(task.taskId)}/recover?projectId=${encodeURIComponent(project.id)}`,
-        isSendReview
-          ? {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ operatorNote: decisionText }),
-            }
-          : { method: 'POST' },
+      await recoverTask(
+        task.taskId,
+        project.id,
+        isSendReview ? decisionText : undefined,
       );
       if (isSendReview) {
         setDecisionOpen(false);

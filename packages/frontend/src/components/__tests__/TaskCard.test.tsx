@@ -594,6 +594,25 @@ describe('TaskCard', () => {
     expect(badge.getAttribute('data-pause-source')).toBe('merge');
   });
 
+  it('launch_failed hint points at Redispatch, not a backend restart', () => {
+    render(
+      <TaskCard
+        task={makeTask({
+          displayStatus: 'needs_attention',
+          pauseReason: 'launch_failed',
+        })}
+        selected={false}
+        onClick={vi.fn()}
+        send={noop}
+        project={makeProject()}
+      />,
+    );
+    const title = screen.getByText('⚠️ Needs Attention').getAttribute('title');
+    expect(title).toContain('Redispatch');
+    expect(title).toContain('does not clear');
+    expect(title).not.toContain('restart the backend');
+  });
+
   // ── pauseDetail rendering ─────────────────────────────────────────────────
 
   it('appends pauseDetail to the badge title when present', () => {
